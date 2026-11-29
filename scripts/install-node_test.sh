@@ -47,6 +47,40 @@ has "judge refuses an old ollama it keeps" "--upgrade-deps" \
 	"$(OLD="$OV.old" INSTALL_NODE_SOURCED=1 sh -c '. "$1"; JUDGE=1 UPGRADE=0; find_ollama_bin() { echo "$OLD"; }; ensure_ollama' sh "$SCRIPT" 2>&1)"
 rm -f "$OV.old" "$OV.new"
 eq "judge flag" "1" "$(INSTALL_NODE_SOURCED=1; . "$SCRIPT"; parse_args --proxy p --node-id n --model pplx-decider-flash:4b --judge; echo "$JUDGE")"
+# Each in its own shell: the script's variables stay out of this one (shellcheck SC2030/SC2031).
+judge_models() { INSTALL_NODE_SOURCED=1 sh -c '. "$1"; shift; parse_args "$@"; echo "$JUDGE_MODELS|$JUDGE_MODELS_SET"' sh "$SCRIPT" "$@"; }
+eq "judge models repeat" "pplx-decider-flash:4b d1:2b|1" "$(judge_models --proxy p --node-id n --model gemma --judge-model pplx-decider-flash:4b --judge-model=d1:2b)"
+eq "judge model none clears" "|1" "$(judge_models --proxy p --node-id n --model gemma --judge-model none)"
+has "judge model none alone" "does not go with others" "$(parse --proxy p --node-id n --model gemma --judge-model none --judge-model d1:2b)"
+has "judge model is not --model" "pass --judge instead" "$(parse --proxy p --node-id n --model d1:2b --judge-model d1:2b)"
+has "judge model is not for mt" "--judge-model goes with Ollama" "$(parse --proxy p --node-id n --model opus-mt-de --engine mt --judge-model d1:2b)"
+has "judge model characters" "contains characters" "$(parse --proxy p --node-id n --model gemma --judge-model 'd1;rm')"
+eq "judge models in the engine flags" "--engine ollama --engine-url http://127.0.0.1:11435 --only-model gemma --only-model d1:2b --only-model x:1b" \
+	"$(INSTALL_NODE_SOURCED=1 sh -c '. "$1"; ENGINE=ollama MODEL=gemma JUDGE_MODELS="d1:2b x:1b"; engine_args' sh "$SCRIPT")"
+JM="${TMPDIR:-/tmp}/judge-models.$$"
+mkdir -p "$JM" && printf 'd1:2b\ngemma\n' >"$JM/judge-models"
+eq "saved judge models load, without --model" "d1:2b" "$(INSTALL_NODE_SOURCED=1 LLMPROXY_HOME="$JM" sh -c '. "$1"; ENGINE=ollama DOCTOR=0 MODEL=gemma JUDGE_MODELS="" JUDGE_MODELS_SET=0; load_judge_models >/dev/null; echo "$JUDGE_MODELS"' sh "$SCRIPT")"
+eq "saved judge models stay out of an mt node" "" "$(INSTALL_NODE_SOURCED=1 LLMPROXY_HOME="$JM" sh -c '. "$1"; ENGINE=mt DOCTOR=0 MODEL=opus-mt-de JUDGE_MODELS="" JUDGE_MODELS_SET=0; load_judge_models; echo "$JUDGE_MODELS"' sh "$SCRIPT")"
+eq "doctor keeps quiet about saved judge models" "|d1:2b" "$(INSTALL_NODE_SOURCED=1 LLMPROXY_HOME="$JM" sh -c '. "$1"; ENGINE=ollama DOCTOR=1 MODEL=gemma JUDGE_MODELS="" JUDGE_MODELS_SET=0; out=$(load_judge_models); load_judge_models; echo "$out|$JUDGE_MODELS"' sh "$SCRIPT")"
+eq "--judge-model overrides the saved ones" "x:1b" "$(INSTALL_NODE_SOURCED=1 LLMPROXY_HOME="$JM" sh -c '. "$1"; ENGINE=ollama DOCTOR=0 MODEL=gemma JUDGE_MODELS="x:1b" JUDGE_MODELS_SET=1; load_judge_models; echo "$JUDGE_MODELS"' sh "$SCRIPT")"
+rm -rf "$JM"
+eq "judge model given twice counts once" "d1:2b|1" "$(judge_models --proxy p --node-id n --model gemma --judge-model d1:2b --judge-model d1:2b)"
+has "judge model empty" "needs a model" "$(parse --proxy p --node-id n --model gemma --judge-model '')"
+has "judge model with a space" "contains characters" "$(parse --proxy p --node-id n --model gemma --judge-model 'd1:2b x:1b')"
+eq "judge model none with --engine mt" "|1" "$(judge_models --proxy p --node-id n --model opus-mt-de --engine mt --judge-model none)"
+has "judge model refuses an old ollama it keeps" "--upgrade-deps" \
+	"$(OLD="${TMPDIR:-/tmp}/ov-old.$$" INSTALL_NODE_SOURCED=1 sh -c '. "$1"; printf "#!/bin/sh\necho \"ollama version is 0.30.2\"\n" >"$OLD"; chmod +x "$OLD"; JUDGE=0 JUDGE_MODELS=d1:2b UPGRADE=0; find_ollama_bin() { echo "$OLD"; }; ensure_ollama' sh "$SCRIPT" 2>&1; rm -f "${TMPDIR:-/tmp}/ov-old.$$")"
+# pull_model reads why a download failed from the API, the terminal keeping the progress.
+pull_fails() { # api-answer upgrade
+	WHY=$1 UP=$2 INSTALL_NODE_SOURCED=1 sh -c '. "$1"; run_ollama() { return 1; }; ollama_version() { echo 0.40.19; }; step() { :; }
+		curl() { case "$*" in *api/tags*) return 1 ;; *) printf "%s" "$WHY" ;; esac; }
+		OLLAMA_ADDR=x OLLAMA_BIN=x UPGRADE=$UP; pull_model new:1b ""' sh "$SCRIPT" 2>&1
+}
+has "pull: too new, kept ollama" "new:1b needs a newer Ollama than 0.40.19 here: re-run with --upgrade-deps" "$(pull_fails '{"error":"requires a newer version of Ollama"}' 0)"
+has "pull: too new even after the upgrade" "than the latest release (0.40.19)" "$(pull_fails '{"error":"requires a newer version of Ollama"}' 1)"
+has "pull: other failures name the model" "could not download new:1b (check the name" "$(pull_fails '{"error":"file does not exist"}' 0)"
+eq "memory check counts decision models" "Not enough memory for gemma4:26b-a4b-it-qat and d1:8b" \
+	"$(INSTALL_NODE_SOURCED=1 sh -c '. "$1"; gpu_budget_mb() { echo 16384; }; OS=darwin MODEL=gemma4:26b-a4b-it-qat JUDGE_MODELS=d1:8b CTX=8192; check_resources 2>&1' sh "$SCRIPT" | sed -n 's/.*\(Not enough memory for .*\): needs.*/\1/p')"
 eq "= form, default port, spaces in name" "p.example.com:443|n1|m:1b|My Node" \
 	"$(INSTALL_NODE_SOURCED=1; . "$SCRIPT"; parse_args --proxy=p.example.com --node-id=n1 --model=m:1b --name="My Node"; echo "$PROXY|$NODE_ID|$MODEL|$NAME")"
 
@@ -182,7 +216,10 @@ class Engine(http.server.BaseHTTPRequestHandler):
             return self.send({"models": [{"name": n, "model": n} for n in names if n]})
         self.send({})
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0))); self.send({})
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/api/pull" and b"brand-new:1b" in body:
+            return self.send({"error": "pull model manifest: 412: The model you are attempting to pull requires a newer version of Ollama."})
+        self.send({})
 
 for port, h in ((P1, GH), (P2, Engine)):
     s = http.server.ThreadingHTTPServer(("127.0.0.1", port), h)
@@ -219,8 +256,12 @@ make_agent() { # version mode os arch
 	never_registers) body="[ \"\$1\" = doctor ] && echo DOCTOR-RAN:\$*
 [ \"\$1\" = --version ] && { echo $1; exit 0; } # BROKEN
 exit 0" ;;
+	no_judge) body="[ \"\$1\" = --help ] && { echo '  -extra-engine value'; exit 0; }
+[ \"\$1\" = --version ] && { echo $1; exit 0; }; exit 0" ;;
 	*) body="[ \"\$1\" = --version ] && { echo $1; exit 0; }; exit 0" ;;
 	esac
+	case $2 in no_schedule | broken_start | no_judge) ;; *) body="$HELP_CMD
+$body" ;; esac
 	case $2 in no_schedule | broken_start) ;; *) body="$SCHEDULE_CMD
 $body" ;; esac
 	printf '#!/bin/sh\n%s\n' "$body" >"$W/pack/ktms-node"
@@ -231,6 +272,7 @@ $body" ;; esac
 	printf 'v%s\n' "$1" >"$FX/ai-process/ktms/LATEST"
 }
 
+HELP_CMD='[ "$1" = --help ] && { echo "  -extra-engine value"; echo "  -judge-model value"; exit 0; }'
 SCHEDULE_CMD='if [ "$1" = schedule ]; then
 	grep -q BAD "$3" && { echo "schedule: $3: line 1: bad time" >&2; exit 1; }
 	[ "$4" = --quiet ] && exit 0
@@ -850,6 +892,64 @@ if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" 
 	run_install --uninstall >/dev/null
 	if [ ! -e "$W/home/Applications/Keystone Node.app" ] && [ ! -e "$W/svc/com.ktms.node-tray.plist" ]; then ok "mac tray: uninstall removes it"; else bad "mac tray: uninstall removes it"; fi
 fi
+
+# ------------------------------------------------- decision models beside --model
+FAKE_OS=Linux FAKE_ARCH=x86_64
+reset_world
+make_deps amd64
+make_agent 0.10.0 good linux amd64
+mkdir -p "$BASE/ollama/bin"
+cat >"$BASE/ollama/bin/ollama" <<'S'
+#!/bin/sh
+case "$1" in
+serve) exec sleep 300 ;;
+pull)
+	if [ "$2" = brand-new:1b ]; then echo "Error: pull model manifest: 412:"; echo "The model you are attempting to pull requires a newer version of Ollama."; exit 1; fi
+	echo "$2" >>"$FAKE_STATE/models" ;;
+--version) echo "ollama version is 0.40.6" ;;
+esac
+S
+chmod +x "$BASE/ollama/bin/ollama"
+JARGS="$ARGS --judge-model pplx-decider-flash:4b"
+OUT=$(run_install $JARGS --dry-run)
+has "judge model: dry run names the kept Ollama" "Ollama 0.40.6: kept" "$OUT"
+has "judge model: dry run lists the models" "Ollama models: tiny:1b; decision models pplx-decider-flash:4b." "$OUT"
+has "judge model: dry run says what --upgrade-deps does" "--upgrade-deps would update it" "$(run_install $JARGS --upgrade-deps --dry-run)"
+OUT=$(run_install $JARGS)
+RC=$?
+eq "judge model: install exits 0" 0 "$RC"
+has "judge model: status lists it" "model tiny:1b, decision models pplx-decider-flash:4b" "$OUT"
+[ "$RC" = 0 ] || printf '%s\n' "$OUT" | tail -15
+has "judge model: pulled" "pplx-decider-flash:4b" "$(cat "$STATE/models")"
+NODE_UNIT=$(cat "$W/svc/ktms-node.service")
+has "judge model: reported" '"--only-model" "pplx-decider-flash:4b"' "$NODE_UNIT"
+has "judge model: tagged judge" '"--judge-model" "pplx-decider-flash:4b"' "$NODE_UNIT"
+has "judge model: --model still served" '"--only-model" "tiny:1b"' "$NODE_UNIT"
+hasnt "judge model: --model not tagged" '"--judge-model" "tiny:1b"' "$NODE_UNIT"
+eq "judge model: saved" "pplx-decider-flash:4b" "$(cat "$BASE/judge-models")"
+OUT=$(run_install $ARGS)
+has "judge model: a re-run keeps it" "Keeping decision models pplx-decider-flash:4b" "$OUT"
+has "judge model: still in the unit" '"--judge-model" "pplx-decider-flash:4b"' "$(cat "$W/svc/ktms-node.service")"
+make_agent 0.13.0 never_registers linux amd64
+OUT=$(run_install $ARGS --judge-model none --version v0.13.0)
+has "judge model: rollback announced" "restoring the previous one" "$OUT"
+has "judge model: the rolled-back unit keeps the saved list" '"--judge-model" "pplx-decider-flash:4b"' "$(cat "$W/svc/ktms-node.service")"
+eq "judge model: the saved list survives a failed install" "pplx-decider-flash:4b" "$(cat "$BASE/judge-models")"
+make_agent 0.14.0 good linux amd64
+OUT=$(run_install $ARGS --judge-model none --version v0.14.0)
+hasnt "judge model: none drops it" "pplx-decider-flash" "$(cat "$W/svc/ktms-node.service")"
+if [ ! -e "$BASE/judge-models" ]; then ok "judge model: none forgets it"; else bad "judge model: none forgets it"; fi
+OUT=$(run_install $ARGS --judge-model brand-new:1b)
+RC=$?
+if [ "$RC" != 0 ]; then ok "judge model: too new for this Ollama fails"; else bad "judge model: too new for this Ollama fails"; fi
+has "judge model: says to upgrade Ollama" "brand-new:1b needs a newer Ollama than 0.40.6 here: re-run with --upgrade-deps" "$OUT"
+hasnt "judge model: not called an unknown name" "check the name" "$OUT"
+make_agent 0.15.0 no_judge linux amd64
+OUT=$(run_install $ARGS --judge-model pplx-decider-flash:4b --version v0.15.0)
+RC=$?
+if [ "$RC" != 0 ]; then ok "judge model: a daemon without --judge-model fails"; else bad "judge model: a daemon without --judge-model fails"; fi
+has "judge model: a daemon without --judge-model is refused" "need node daemon 0.12.0 or later" "$OUT"
+run_install --uninstall >/dev/null
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

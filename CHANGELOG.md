@@ -7,6 +7,12 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `install-node.sh --judge-model MODEL` serves an Ollama decision model beside `--model` (and translation):
+  downloaded, reported and tagged `judge`; repeat it for several. The list is saved in
+  `~/.ktms-node/judge-models`, so a re-run without the flag keeps it, and `--judge-model none` drops it.
+  Before, a second model had to be added to the node's service by hand, and a re-run removed it.
+
 ### Fixed
 - A key pasted where a name goes is no longer quoted back or logged. `ExplainRoute` (`ktms route explain`,
   the `explain_route` MCP tool) answered `NotFound: no client key "<the key>"`; it now answers
@@ -20,6 +26,10 @@ All notable changes to KTMS are listed here. The format follows
   before only rules without needs (and at most effort low) did. `EvaluateRollouts`, which has no needs
   field, reaches such a rule (a node judge rule, say) without `model_override`. Rules asking more, or
   another topic, still skip a call without needs.
+- `install-node.sh`: a model that needs a newer Ollama than the installed one fails with "needs a newer
+  Ollama ... re-run with --upgrade-deps" instead of "check the name". `--dry-run` shows the installed Ollama
+  and whether it would be kept or updated, and the models the node would serve. The docs no longer
+  promise that Ollama 0.35 is enough for every decision model.
 
 ## [1.9.0] - 2026-11-28
 

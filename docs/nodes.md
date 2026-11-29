@@ -86,6 +86,7 @@ Useful options:
 | `--schedule FILE` | Serve only at some hours: see [Schedule](#schedule). |
 | `--tray` | The menu bar or tray app: see [Tray](#tray). |
 | `--judge` | The model is a [decision model](#a-decision-model-node). |
+| `--judge-model M` | Also serve decision model M beside `--model`; kept on re-runs. |
 | `--engine mt` / `--engine ollama,mt` | A [translation node](#a-translation-node), alone or next to chat. |
 | `--endpoint URL` | You expose the node yourself; no tunnel. |
 | `--dry-run` | Check the machine and print the plan, change nothing. |
@@ -311,13 +312,30 @@ Open decision models (System One: typed questions in, probabilities out) run on 
 Ollama model, and the judge chain falls back to a cloud judge when the node is away. Ollama 0.35 and
 later answers `POST /v1/systemone`, and so do `llama-server`, SGLang and the models' own servers.
 
+A node can serve a decision model alone, or beside its chat model:
+
 ```bash
+# alone: --model is the decision model
 curl -fsSL https://raw.githubusercontent.com/ai-process/ktms/vX.Y.Z/scripts/install-node.sh | sh -s -- \
   --proxy proxy.example.com --node-id anna-decide --model pplx-decider-flash:4b --judge --upgrade-deps
+
+# beside a chat model (and translation): repeat --judge-model for several
+curl -fsSL https://raw.githubusercontent.com/ai-process/ktms/vX.Y.Z/scripts/install-node.sh | sh -s -- \
+  --proxy proxy.example.com --node-id anna-mac --engine ollama,mt --model gemma4:26b-a4b-it-qat \
+  --judge-model pplx-decider-flash:4b --upgrade-deps
 ```
 
-`--judge` tags the model `judge` on the node (`d1` matches Ollama's `d1:latest`); `--upgrade-deps`
-brings an older Ollama to 0.35+, and without it the installer stops on an older one it would keep.
+- `--judge` tags `--model` itself `judge`; `--judge-model` downloads another model, reports it and
+  tags it `judge` (`d1` matches Ollama's `d1:latest`). It loads on its first judgment.
+- The decision models are saved in `~/.ktms-node/judge-models`: a re-run without `--judge-model`
+  keeps them, and `--judge-model none` drops them.
+- **Ollama version.** `/v1/systemone` needs Ollama 0.35 or later, and newer decision models need a
+  newer Ollama still (`pplx-decider-flash:4b` does not download on 0.40.6, it does on 0.40.19). The
+  installer stops on an Ollama below 0.35 it would keep, and when a download says the model needs a
+  newer Ollama it says to add `--upgrade-deps`, which installs the latest. `--dry-run` shows the
+  installed version and whether it would be kept or updated.
+- The node key must allow every model the node reports (`ktms node-keys mint ... --allowed-models`).
+
 The admin registers it with `systemone`, so Keystone speaks System One to it rather than OpenAI
 Decisions, and puts it first in the judge rule:
 
@@ -330,7 +348,6 @@ models:
 rules:
   - name: judge
     priority: 160
-    needs: {general: basic}
     attributes: {modality: judge}
     use: ["pplx-decider-flash:4b", jev-latest]   # the node first, TypeSafe when it is away
 ```
