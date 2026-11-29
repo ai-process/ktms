@@ -159,12 +159,12 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	c := &caller{id: id, server: r.PathValue("server"), user: r.Header.Get(UserHeader)}
 	if c.server != "" {
 		if !g.builtin(c.server) && g.snaps.Snapshot().MCPServers[c.server] == nil {
-			http.Error(w, "not_found: no mcp server "+c.server, http.StatusNotFound)
+			http.Error(w, "not_found: no mcp server "+apikeys.Redact(c.server), http.StatusNotFound)
 			return
 		}
 		if !id.CanUseTool(c.server, "") {
 			observability.MCPToolCallsTotal.WithLabelValues(c.server, "", "denied").Inc()
-			http.Error(w, fmt.Sprintf("permission_denied: mcp server %s is not in the %s's allowed_mcp", c.server, id.MCPDeniedBy(c.server, "")), http.StatusForbidden)
+			http.Error(w, fmt.Sprintf("permission_denied: mcp server %s is not in the %s's allowed_mcp", apikeys.Redact(c.server), id.MCPDeniedBy(c.server, "")), http.StatusForbidden)
 			return
 		}
 	}
@@ -253,7 +253,7 @@ func (g *Gateway) listTools(ctx context.Context, c *caller) (*mcp.ListToolsResul
 	}
 	wg.Wait()
 	if c.server != "" && len(servers) == 1 && lists[0] == nil {
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp server " + c.server + " is unavailable"}
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "mcp server " + apikeys.Redact(c.server) + " is unavailable"}
 	}
 	// The list depends on the key: no intermediary may serve it to another.
 	res := &mcp.ListToolsResult{Tools: []*mcp.Tool{}, Cacheable: mcp.Cacheable{CacheScope: "private"}}

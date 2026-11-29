@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/ai-process/ktms/internal/apikeys"
 )
 
 // Exit codes, by what the caller should do about the error.
@@ -88,7 +90,7 @@ func exitCode(err error) int {
 // errText drops the "rpc error: code = ... desc =" wrapping of gRPC errors.
 func errText(err error) string {
 	if s, ok := status.FromError(err); ok && s.Code() != codes.OK && s.Code() != codes.Unknown {
-		return fmt.Sprintf("%s: %s", s.Code(), s.Message())
+		return apikeys.Redact(fmt.Sprintf("%s: %s", s.Code(), s.Message()))
 	}
-	return err.Error()
+	return apikeys.Redact(err.Error())
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -13,10 +14,11 @@ import (
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/apikeys"
 	"github.com/ai-process/ktms/internal/panicsafe"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 )
 
 // GRPCServer hosts the proxy data-plane and admin services.
@@ -72,6 +74,7 @@ func unaryLoggingInterceptor(
 	start := time.Now()
 	defer recoverToStatus(info.FullMethod, &err)()
 	resp, err = handler(ctx, req)
+	err = redactKeys(err)
 	evt := rpcLogEvent(err)
 	if info.FullMethod == method(pb.NodeRegistryService_Heartbeat_FullMethodName) && err == nil {
 		evt = log.Debug()
@@ -89,8 +92,25 @@ func streamLoggingInterceptor(
 	start := time.Now()
 	defer recoverToStatus(info.FullMethod, &err)()
 	err = handler(srv, ss)
+	err = redactKeys(err)
 	rpcLogEvent(err).Str("method", info.FullMethod).Dur("duration", time.Since(start)).Msg("grpc request")
 	return err
+}
+
+// redactKeys takes any plain key out of an RPC's error before it is logged or
+// returned: handlers quote names back, and a caller may paste a key as one.
+// The code and details stay; a wrapper's text around a status goes.
+func redactKeys(err error) error {
+	if err == nil || apikeys.Redact(err.Error()) == err.Error() {
+		return err
+	}
+	st, ok := status.FromError(err)
+	if !ok {
+		return errors.New(apikeys.Redact(err.Error()))
+	}
+	p := st.Proto()
+	p.Message = apikeys.Redact(p.GetMessage())
+	return status.FromProto(p).Err()
 }
 
 // rpcLogEvent picks the log level for a finished RPC. Client-caused and

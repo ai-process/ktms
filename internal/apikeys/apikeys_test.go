@@ -360,3 +360,41 @@ func TestNodeKeyAndLegacyNodeKeyVerification(t *testing.T) {
 		t.Errorf("unexpected legacy node identity: %+v", idLegacy)
 	}
 }
+
+func TestLooksLikeKey(t *testing.T) {
+	plain, _, err := Generate("bot", []string{ScopeGenerate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _, err := GenerateNodeKey("mac", "node-1", nil, nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hex := strings.Repeat("0f", 24)
+	for _, s := range []string{plain, node, " " + plain + "\n", LegacyKeyPrefix + hex + hex, LegacyNodeKeyPrefix + hex,
+		"ktms_local_" + hex, "ktms_admin_" + hex, "ktms_" + strings.Repeat("A", 32)} {
+		if !LooksLikeKey(s) {
+			t.Errorf("LooksLikeKey(%.12s…) = false", s)
+		}
+	}
+	for _, s := range []string{"", "bot", "pipeline-1790774610", "ktms_bot", "llm_reviewer", "ktms_node_mac-1",
+		"ktms_" + strings.Repeat("z", 40), "llm_" + strings.Repeat("a", 31), "my " + plain} {
+		if LooksLikeKey(s) {
+			t.Errorf("LooksLikeKey(%.20q) = true", s)
+		}
+	}
+}
+
+func TestRedact(t *testing.T) {
+	plain, _, err := Generate("bot", []string{ScopeGenerate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Redact(`no client key "` + plain + `" (also llm_node_` + strings.Repeat("ab", 32) + `)`)
+	if strings.Contains(got, plain[5:20]) || strings.Contains(got, "abababab") || strings.Count(got, "<key redacted>") != 2 {
+		t.Fatalf("Redact = %q", got)
+	}
+	if s := `no client key "ktms_bot"`; Redact(s) != s {
+		t.Fatalf("a name was redacted: %q", Redact(s))
+	}
+}

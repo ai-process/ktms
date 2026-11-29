@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
+	"github.com/ai-process/ktms/internal/apikeys"
 	"github.com/ai-process/ktms/internal/registry"
 	"github.com/ai-process/ktms/internal/router"
 )
@@ -822,6 +823,10 @@ var efforts = map[string]pb.Effort{"low": pb.Effort_EFFORT_LOW, "medium": pb.Eff
 
 // explainRequest builds ExplainRoute's request from names a person types.
 func explainRequest(key, effort, needs string, auto bool, attrs map[string]string, placement, model string, caps []string, dataClass string) (*pb.ExplainRouteRequest, error) {
+	if apikeys.LooksLikeKey(key) {
+		// The MCP tool has no argument check: refuse here so the key is never sent.
+		return nil, usageError{errors.New("pass the client key's name (see ktms keys list), not the key itself")}
+	}
 	req := &pb.ExplainRouteRequest{ApiKeyName: key, AutoRoute: auto, Attributes: attrs, Placement: placement, ModelOverride: model, Capabilities: caps,
 		DataClassification: dataClass}
 	if needs != "" {

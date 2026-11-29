@@ -7,6 +7,15 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A key pasted where a name goes is no longer quoted back or logged. `ExplainRoute` (`ktms route explain`,
+  the `explain_route` MCP tool) answered `NotFound: no client key "<the key>"`; it now answers
+  `InvalidArgument` without the value, as do the other Admin calls that take a key's name (revoke, policy,
+  vendor keys, spend and its limits) and `ktms config` validation. Every log line, every gRPC error, the HTTP
+  API's errors and the MCP gateway's and agents' answers have plain keys replaced by `<key redacted>`. The
+  `ktms` command refuses an argument that is a key before sending anything, and a key can no longer be minted
+  under a name that reads as a key (a prefix, then 32 or more hex digits).
+
 ## [1.9.0] - 2026-11-28
 
 ### Added

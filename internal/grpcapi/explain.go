@@ -334,7 +334,7 @@ func keptNow(cands []*pb.RouteCandidate, id string) bool {
 func statusText(err error) string {
 	st, ok := status.FromError(err)
 	if !ok {
-		return err.Error()
+		return apikeys.Redact(err.Error())
 	}
 	var b strings.Builder
 	for i, r := range st.Code().String() {
@@ -343,7 +343,7 @@ func statusText(err error) string {
 		}
 		b.WriteRune(unicode.ToUpper(r))
 	}
-	return b.String() + ": " + st.Message()
+	return b.String() + ": " + apikeys.Redact(st.Message())
 }
 
 // RouteExplainer is ProxyServer.ExplainRoute, given to the AdminServer.
@@ -361,6 +361,9 @@ func (s *AdminServer) ExplainRoute(ctx context.Context, req *pb.ExplainRouteRequ
 	}
 	if req.GetApiKeyName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "api_key_name is required")
+	}
+	if err := refuseKey("api_key_name", req.GetApiKeyName()); err != nil {
+		return nil, err
 	}
 	row, err := s.db.GetAPIKeyByName(ctx, req.GetApiKeyName())
 	if errors.Is(err, proxydb.ErrNotFound) {

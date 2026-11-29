@@ -355,7 +355,7 @@ func (s *Service) Send(ctx context.Context, id *apikeys.Identity, to, text, cont
 	}
 	target, err := s.target(ctx, me, strings.ToLower(strings.TrimSpace(to)))
 	if errors.Is(err, proxydb.ErrNotFound) {
-		return nil, fmt.Errorf("%w: no agent %q; list_agents shows the ones you can reach", ErrInvalid, to)
+		return nil, fmt.Errorf("%w: no agent %q; list_agents shows the ones you can reach", ErrInvalid, apikeys.Redact(to))
 	}
 	if err != nil {
 		return nil, err
@@ -566,7 +566,7 @@ func (s *Service) Reply(ctx context.Context, id *apikeys.Identity, taskID, text,
 func (s *Service) AsOwner(ctx context.Context, name, owner string) (*proxydb.Agent, error) {
 	a, err := s.store.GetAgentByName(ctx, strings.ToLower(strings.TrimSpace(name)))
 	if errors.Is(err, proxydb.ErrNotFound) || err == nil && (a.Owner == "" || !strings.EqualFold(a.Owner, strings.TrimSpace(owner))) {
-		return nil, fmt.Errorf("%w: no agent %q of %s", ErrInvalid, name, owner)
+		return nil, fmt.Errorf("%w: no agent %q of %s", ErrInvalid, apikeys.Redact(name), owner)
 	}
 	return a, err
 }

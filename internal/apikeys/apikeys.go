@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/ai-process/ktms/internal/keytext"
 	"github.com/ai-process/ktms/internal/observability"
 	"github.com/ai-process/ktms/internal/proxydb"
 )
@@ -175,6 +176,12 @@ func mcpAllows(list []string, server, tool string) bool {
 	}
 	return false
 }
+
+// LooksLikeKey tells whether s is a plain key rather than a key's name (see keytext).
+func LooksLikeKey(s string) bool { return keytext.LooksLikeKey(s) }
+
+// Redact replaces every plain key in s (see keytext).
+func Redact(s string) string { return keytext.Redact(s) }
 
 // LookupHash is the indexed sha256 hex of a plain key.
 func LookupHash(plain string) string {

@@ -10,6 +10,8 @@ import (
 	sentryzerolog "github.com/getsentry/sentry-go/zerolog"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"github.com/ai-process/ktms/internal/keytext"
 )
 
 // Options come from config.Load, the one place settings and their defaults
@@ -93,7 +95,7 @@ func Init(o Options) {
 		writers = append(writers, sentryWriter)
 	}
 
-	log.Logger = log.Output(zerolog.MultiLevelWriter(writers...))
+	log.Logger = log.Output(redactingWriter{zerolog.MultiLevelWriter(writers...)})
 
 	hostname, err := os.Hostname()
 	if err != nil {
@@ -102,4 +104,23 @@ func Init(o Options) {
 	log.Logger = log.Logger.With().Str("host", hostname).Str("service", "ktms").Logger()
 
 	zerolog.DefaultContextLogger = &log.Logger
+}
+
+// redactingWriter takes plain keys out of every log line before any writer
+// (console, Sentry) sees it: handlers log what callers sent, and a caller may
+// paste a key where a name goes.
+type redactingWriter struct{ w zerolog.LevelWriter }
+
+func (r redactingWriter) Write(p []byte) (int, error) {
+	if _, err := r.w.Write(keytext.RedactBytes(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (r redactingWriter) WriteLevel(l zerolog.Level, p []byte) (int, error) {
+	if _, err := r.w.WriteLevel(l, keytext.RedactBytes(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

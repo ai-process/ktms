@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/apikeys"
+	"github.com/ai-process/ktms/internal/keytext"
 	"github.com/ai-process/ktms/internal/nodeagent"
 	"github.com/ai-process/ktms/internal/registry"
 )
@@ -146,6 +147,8 @@ func (c *Config) Validate() error {
 	for i, k := range c.APIKeys {
 		if k.Name == "" {
 			bad("api_keys[%d]: name is required", i)
+		} else if keytext.LooksLikeKey(k.Name) {
+			bad("api_keys[%d]: name is a key itself; name keys so a pasted key is never taken for a name", i)
 		} else if keys[k.Name] {
 			bad("api_keys[%d]: duplicate name %q", i, k.Name)
 		}
@@ -187,6 +190,9 @@ func (c *Config) Validate() error {
 		switch {
 		case v.APIKeyName == "" || v.Vendor == "":
 			bad("vendor_keys[%d]: api_key_name and vendor are required", i)
+		case keytext.LooksLikeKey(v.APIKeyName):
+			bad("vendor_keys[%d]: api_key_name is a key itself, not its name", i)
+			continue
 		case v.PlainKeyEnv == "":
 			bad("vendor_keys[%d] %s: plain_key_env names the variable holding the key", i, id)
 		case vk[id]:
@@ -204,6 +210,9 @@ func (c *Config) Validate() error {
 		switch {
 		case l.SubjectType == "team":
 			bad("spend_limits[%d]: a team's cap is its monthly_budget_usd in organizations", i)
+		case keytext.LooksLikeKey(l.SubjectID):
+			bad("spend_limits[%d]: subject_id is a key itself, not its name", i)
+			continue
 		case l.SubjectType != "key" && l.SubjectType != "user":
 			bad("spend_limits[%d]: subject_type must be key or user", i)
 		case l.SubjectID == "":
