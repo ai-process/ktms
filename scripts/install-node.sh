@@ -52,6 +52,10 @@ Options:
   --context N            context tokens per request (default 8192)
   --judge                the model is a decision model (System One, e.g. pplx-decider-flash:4b):
                          tag it judge; needs Ollama 0.35 or later (--upgrade-deps)
+  --judge-model MODEL    also serve this Ollama decision model beside --model, tagged judge; repeat
+                         for several. Saved in ~/.ktms-node/judge-models, which a re-run without it
+                         keeps; --judge-model none drops them. Newer models need a newer Ollama
+                         than 0.35: the download says so, and --upgrade-deps brings the latest
   --version vX.Y.Z       node daemon release to install (default: latest)
   --key-file PATH        read the node key from a file instead of asking
   --new-key              ask for the node key again even if one is stored
@@ -73,14 +77,26 @@ EOF
 
 # ---- arguments -------------------------------------------------------------
 
+# add_judge_model checks one --judge-model value and adds it once.
+add_judge_model() {
+	case $1 in
+	"") die "--judge-model needs a model (or none)" ;;
+	*[!A-Za-z0-9._:/-]*) die "--judge-model $1 contains characters Ollama does not allow" ;;
+	esac
+	JUDGE_MODELS_SET=1
+	case " $JUDGE_MODELS " in *" $1 "*) return 0 ;; esac
+	JUDGE_MODELS="${JUDGE_MODELS:+$JUDGE_MODELS }$1"
+}
+
 parse_args() {
 	PROXY="" NODE_ID="" MODEL="" MT_MODEL="" NAME="" ENGINE="" MAXC="" CTX=8192 VERSION="latest"
+	JUDGE_MODELS="" JUDGE_MODELS_SET=0
 	KEY_SRC="" NEW_KEY=0 JUDGE=0 PLAINTEXT=0 ENDPOINT="" TRAY=0 UPGRADE=0 DRY_RUN=0 UNINSTALL=0 DOCTOR=0 KEEP_LEGACY=0 PURGE_BACKUPS=0 SCHEDULE_SRC=""
 	while [ $# -gt 0 ]; do
 		opt=$1 val="" shift_n=1
 		case $1 in --*=*) opt=${1%%=*} val=${1#*=} ;; esac
 		case $opt in
-		--proxy | --node-id | --model | --mt-model | --name | --engine | --max-concurrency | --context | --version | --key-file | --endpoint | --schedule)
+		--proxy | --node-id | --model | --mt-model | --judge-model | --name | --engine | --max-concurrency | --context | --version | --key-file | --endpoint | --schedule)
 			if [ "$opt" = "$1" ]; then
 				[ $# -ge 2 ] || die "$opt needs a value"
 				val=$2 shift_n=2
@@ -89,6 +105,7 @@ parse_args() {
 			--proxy) PROXY=$val ;; --node-id) NODE_ID=$val ;; --model) MODEL=$val ;; --mt-model) MT_MODEL=$val ;; --name) NAME=$val ;; --engine) ENGINE=$val ;;
 			--max-concurrency) MAXC=$val ;; --context) CTX=$val ;; --version) VERSION=$val ;;
 			--key-file) KEY_SRC=$val ;; --endpoint) ENDPOINT=$val ;; --schedule) SCHEDULE_SRC=$val ;;
+			--judge-model) add_judge_model "$val" ;;
 			esac
 			;;
 		--new-key) NEW_KEY=1 ;;
@@ -114,6 +131,11 @@ parse_args() {
 	esac
 	[ -z "$MT_MODEL" ] || [ "$ENGINE" = ollama,mt ] || [ -z "$ENGINE" ] || die "--mt-model goes with --engine ollama,mt"
 	[ "$JUDGE" = 0 ] || [ "${ENGINE:-ollama}" != mt ] || die "--judge goes with an Ollama model, not --engine mt"
+	case " $JUDGE_MODELS " in
+	" none ") JUDGE_MODELS="" ;;
+	*" none "*) die "--judge-model none drops the saved decision models; it does not go with others" ;;
+	esac
+	[ -z "$JUDGE_MODELS" ] || [ "${ENGINE:-ollama}" != mt ] || die "--judge-model goes with Ollama, not --engine mt"
 	[ "$UNINSTALL" = 1 ] && return 0
 	[ -n "$PROXY" ] || die "--proxy is required (see --help)"
 	[ -n "$NODE_ID" ] || die "--node-id is required"
@@ -121,6 +143,7 @@ parse_args() {
 	case $NODE_ID in *[!A-Za-z0-9._-]*) die "--node-id may only contain letters, digits, . _ -" ;; esac
 	case $MODEL in *[!A-Za-z0-9._:/-]*) die "--model contains characters Ollama does not allow" ;; esac
 	case $MT_MODEL in *[!A-Za-z0-9._:/-]*) die "--mt-model contains characters that are not allowed" ;; esac
+	case " $JUDGE_MODELS " in *" $MODEL "*) die "--judge-model $MODEL is --model itself: pass --judge instead" ;; esac
 	case $MAXC in "") ;; *[!0-9]* | 0) die "--max-concurrency must be a positive number" ;; esac
 	case $CTX in '' | *[!0-9]* | 0) die "--context must be a positive number" ;; esac
 	[ -z "$SCHEDULE_SRC" ] || [ -r "$SCHEDULE_SRC" ] || die "cannot read --schedule $SCHEDULE_SRC"
@@ -199,20 +222,31 @@ free_disk_gb() {
 
 check_resources() {
 	GB=$(model_weights_gb "$MODEL")
-	if [ -z "$GB" ]; then
-		say "Model size unknown from the tag; skipping the memory check."
-		return 0
-	fi
 	budget=$(($(gpu_budget_mb) / 1024))
-	if [ "$budget" -le 0 ]; then
+	if [ -z "$GB" ] && [ -z "$JUDGE_MODELS" ]; then
+		say "Model size unknown from the tag; skipping the memory check."
+	elif [ "$budget" -le 0 ]; then
 		say "Could not read this machine's memory; skipping the memory check."
-		return 0
-	fi
-	# Weights plus runtime buffers (1.5 GB) plus a rough 1 GB of KV cache per 8192 context tokens.
-	need=$(awk -v g="$GB" -v c="$CTX" 'BEGIN { printf "%d\n", g + 1.5 + c / 8192 }')
-	say "Model $MODEL: about $GB GB of weights, roughly $need GB with context; this machine offers about $budget GB."
-	if [ "$need" -gt "$budget" ]; then
-		warn "Not enough memory for $MODEL: needs about $need GB, about $budget GB is usable. It may not load or may swap heavily. Pick a smaller model or continue at your own risk."
+	else
+		# Weights plus runtime buffers (1.5 GB) plus a rough 1 GB of KV cache per 8192 context tokens.
+		need=$(awk -v g="${GB:-0}" -v c="$CTX" 'BEGIN { printf "%d\n", g + 1.5 + c / 8192 }')
+		if [ -n "$GB" ]; then
+			say "Model $MODEL: about $GB GB of weights, roughly $need GB with context; this machine offers about $budget GB."
+		else
+			say "Model $MODEL: size unknown from the tag, not counted; this machine offers about $budget GB."
+		fi
+		what=""
+		[ -z "$GB" ] || what=$MODEL
+		for jm in $JUDGE_MODELS; do
+			jg=$(model_weights_gb "$jm")
+			[ -n "$jg" ] || { say "Decision model $jm: size unknown from the tag, not counted."; continue; }
+			need=$(awk -v n="$need" -v g="$jg" 'BEGIN { printf "%d\n", n + g + 0.99 }')
+			what="${what:+$what and }$jm"
+			say "Decision model $jm: about $jg GB of weights; together roughly $need GB."
+		done
+		if [ -n "$what" ] && [ "$need" -gt "$budget" ]; then
+			warn "Not enough memory for $what: needs about $need GB, about $budget GB is usable. It may not load or may swap heavily. Pick a smaller model or continue at your own risk."
+		fi
 	fi
 	if [ "$OS" = linux ] && ! command -v nvidia-smi >/dev/null 2>&1; then
 		warn "No NVIDIA GPU found: the model runs on the CPU and will be slow."
@@ -599,9 +633,17 @@ find_ollama_bin() {
 # Decision models (--judge) need Ollama's /v1/systemone route.
 OLLAMA_JUDGE_MIN=0.35.0
 
+# ollama_version BIN prints the version BIN reports, or nothing.
+ollama_version() {
+	"$1" --version 2>/dev/null | sed -n 's/.*version[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1
+}
+
+# wants_judge: this node serves a decision model, --model itself or beside it.
+wants_judge() { [ "$JUDGE" = 1 ] || [ -n "$JUDGE_MODELS" ]; }
+
 # ollama_older BIN: true when BIN reports a version below $OLLAMA_JUDGE_MIN; an unknown version is not.
 ollama_older() {
-	v=$("$1" --version 2>/dev/null | sed -n 's/.*version[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)
+	v=$(ollama_version "$1")
 	[ -n "$v" ] || return 1
 	[ "$(printf '%s\n%s\n' "$v" "$OLLAMA_JUDGE_MIN" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" != "$OLLAMA_JUDGE_MIN" ]
 }
@@ -609,8 +651,8 @@ ollama_older() {
 ensure_ollama() {
 	OLLAMA_BIN=$(find_ollama_bin || true)
 	if [ -n "$OLLAMA_BIN" ] && [ "$UPGRADE" = 0 ]; then
-		if [ "$JUDGE" = 1 ] && ollama_older "$OLLAMA_BIN"; then
-			die "--judge needs Ollama $OLLAMA_JUDGE_MIN or later for decision models; $OLLAMA_BIN is older: re-run with --upgrade-deps"
+		if wants_judge && ollama_older "$OLLAMA_BIN"; then
+			die "decision models (--judge, --judge-model) need Ollama $OLLAMA_JUDGE_MIN or later; $OLLAMA_BIN is older: re-run with --upgrade-deps"
 		fi
 		say "Ollama already installed: $OLLAMA_BIN (kept; --upgrade-deps updates it)."
 		return 0
@@ -827,17 +869,38 @@ wait_http() { # url seconds
 	return 1
 }
 
-ensure_model() {
-	if curl -fsS "http://$OLLAMA_ADDR/api/tags" | grep -qF "\"name\":\"$MODEL\""; then
-		say "Model $MODEL is already downloaded."
-	else
-		if [ -n "${GB:-}" ]; then
-			free=$(free_disk_gb)
-			[ "$free" -ge "${GB%.*}" ] || die "not enough disk space for $MODEL: needs about $GB GB, $free GB free in $HOME"
-		fi
-		step "Downloading model $MODEL (this can take a while)"
-		OLLAMA_HOST="$OLLAMA_ADDR" run_ollama pull "$MODEL" || die "could not download $MODEL (check the name with: ollama list / the Ollama library)"
+# pull_model MODEL GB: downloads MODEL unless Ollama has it, first checking the
+# disk for GB (may be empty). A model the library says needs a newer Ollama
+# ends with how to get one, not as an unknown name.
+pull_model() {
+	if curl -fsS "http://$OLLAMA_ADDR/api/tags" | grep -qF "\"name\":\"$1\""; then
+		say "Model $1 is already downloaded."
+		return 0
 	fi
+	if [ -n "${2:-}" ]; then
+		free=$(free_disk_gb)
+		[ "$free" -ge "${2%.*}" ] || die "not enough disk space for $1: needs about $2 GB, $free GB free in $HOME"
+	fi
+	step "Downloading model $1 (this can take a while)"
+	OLLAMA_HOST="$OLLAMA_ADDR" run_ollama pull "$1" && return 0
+	# The CLI keeps its progress on the terminal, so ask the API for the reason,
+	# streaming: a refused manifest is an error line; the first layer ends it.
+	why=$(curl -sSN -m 30 "http://$OLLAMA_ADDR/api/pull" -d "{\"model\":\"$1\",\"stream\":true}" 2>/dev/null |
+		awk '/"error"/ { print; exit } /"digest"|"total"|"success"/ { exit }' || true)
+	case $why in
+	*"newer version of Ollama"*)
+		v=$(ollama_version "$OLLAMA_BIN")
+		[ "$UPGRADE" = 1 ] || die "$1 needs a newer Ollama than${v:+ $v} here: re-run with --upgrade-deps"
+		die "$1 needs a newer Ollama than the latest release${v:+ ($v)}; try again when Ollama ships one"
+		;;
+	esac
+	die "could not download $1 (check the name with: ollama list / the Ollama library)"
+}
+
+ensure_model() {
+	pull_model "$MODEL" "${GB:-}"
+	# Decision models load on their first judgment (Keystone waits 30 s for it), not here.
+	for jm in $JUDGE_MODELS; do pull_model "$jm" "$(model_weights_gb "$jm")"; done
 	case $(schedule_status "$(agent_bin)") in
 	"now 0%"*)
 		say "The schedule pauses the node now: $MODEL is not loaded; the daemon loads it before the next window."
@@ -869,9 +932,19 @@ has_engine() { case ",${ENGINE:-ollama}," in *",$1,"*) return 0 ;; esac; return 
 engine_args() {
 	case ${ENGINE:-ollama} in
 	mt) echo "--engine mt --engine-url http://$MT_ADDR --only-model $MODEL" ;;
-	ollama,mt) echo "--engine ollama --engine-url http://$OLLAMA_ADDR --extra-engine mt=http://$MT_ADDR --only-model $MODEL --only-model $MT_MODEL" ;;
-	*) echo "--engine ollama --engine-url http://$OLLAMA_ADDR --only-model $MODEL" ;;
+	ollama,mt) echo "--engine ollama --engine-url http://$OLLAMA_ADDR --extra-engine mt=http://$MT_ADDR --only-model $MODEL --only-model $MT_MODEL$(judge_only_models)" ;;
+	*) echo "--engine ollama --engine-url http://$OLLAMA_ADDR --only-model $MODEL$(judge_only_models)" ;;
 	esac
+}
+
+# judge_only_models: the --only-model flags of the decision models beside --model.
+judge_only_models() {
+	for jm in $JUDGE_MODELS; do printf ' --only-model %s' "$jm"; done
+}
+
+# agent_has_judge_model tells whether an agent binary tags judge models.
+agent_has_judge_model() { # binary
+	[ -x "$1" ] && "$1" --help 2>&1 | grep -q -- '-judge-model'
 }
 
 # agent_has_extra_engine tells whether an agent binary serves several engines.
@@ -886,7 +959,10 @@ write_node_service() { # binary
 	set -- "$BASE/bin/ktms-node" --proxy-addr "$PROXY" --node-id "$NODE_ID" --node-name "$NAME" \
 		$(engine_args) --max-concurrent "$MAXC" --node-key-file "$BASE/key"
 	[ "$PLAINTEXT" = 1 ] || set -- "$@" --tls
-	[ "$JUDGE" = 0 ] || set -- "$@" --judge-model "$MODEL"
+	if agent_has_judge_model "$bin"; then # a rolled-back daemon may predate it
+		[ "$JUDGE" = 0 ] || set -- "$@" --judge-model "$MODEL"
+		for jm in $JUDGE_MODELS; do set -- "$@" --judge-model "$jm"; done
+	fi
 	if [ -n "$ENDPOINT" ]; then
 		set -- "$@" --endpoint "$ENDPOINT" --expose none
 	else
@@ -1067,8 +1143,8 @@ print_status() {
 	[ "$OS" = darwin ] && [ "$ARCH" = arm64 ] && engine="Ollama (Apple GPU) on $OLLAMA_ADDR"
 	case ${ENGINE:-ollama} in
 	mt) engine="ktms-mt (CTranslate2) on $MT_ADDR, model $MODEL" ;;
-	ollama,mt) engine="$engine, model $MODEL; ktms-mt (CTranslate2) on $MT_ADDR, model $MT_MODEL" ;;
-	*) engine="$engine, model $MODEL" ;;
+	ollama,mt) engine="$engine, model $MODEL${JUDGE_MODELS:+, decision models $JUDGE_MODELS}; ktms-mt (CTranslate2) on $MT_ADDR, model $MT_MODEL" ;;
+	*) engine="$engine, model $MODEL${JUDGE_MODELS:+, decision models $JUDGE_MODELS}" ;;
 	esac
 	sched=$(schedule_status "$BASE/bin/ktms-node")
 	if [ -z "$sched" ]; then
@@ -1143,6 +1219,53 @@ infer_engine() {
 		fi
 	fi
 	[ "$JUDGE" = 0 ] || [ "$ENGINE" != mt ] || die "--judge goes with an Ollama model, not --engine mt (this node runs only ktms-mt)"
+	[ -z "$JUDGE_MODELS" ] || [ "$ENGINE" != mt ] || die "--judge-model goes with Ollama, not --engine mt (this node runs only ktms-mt)"
+}
+
+# load_judge_models: a re-run without --judge-model keeps the saved ones.
+load_judge_models() {
+	# A node that runs only ktms-mt has no Ollama to serve them: save_judge_models forgets them.
+	[ "$JUDGE_MODELS_SET" = 0 ] && [ "$ENGINE" != mt ] && [ -s "$BASE/judge-models" ] || return 0
+	JUDGE_MODELS=$(saved_judge_models)
+	[ -n "$JUDGE_MODELS" ] && [ "$DOCTOR" = 0 ] || return 0
+	say "Keeping decision models $JUDGE_MODELS from the last install (--judge-model none drops them)."
+}
+
+# saved_judge_models prints the list the last good install saved.
+saved_judge_models() {
+	[ "$ENGINE" != mt ] && [ -s "$BASE/judge-models" ] || return 0
+	grep -vxF -e "$MODEL" -e none "$BASE/judge-models" | tr '\n' ' ' | sed 's/ *$//'
+}
+
+save_judge_models() {
+	if [ -z "$JUDGE_MODELS" ] || [ "$ENGINE" = mt ]; then
+		rm -f "$BASE/judge-models"
+	else
+		# shellcheck disable=SC2086 # one model per line
+		printf '%s\n' $JUDGE_MODELS >"$BASE/judge-models"
+	fi
+}
+
+# dry_run_ollama says what happens to Ollama and which models the node serves.
+dry_run_ollama() {
+	ob=$(find_ollama_bin || true)
+	if [ -z "$ob" ]; then
+		say "Ollama: would install the latest release."
+	elif [ "$UPGRADE" = 1 ]; then
+		v=$(ollama_version "$ob") also=" and cloudflared"
+		[ -z "$ENDPOINT" ] || also=""
+		say "Ollama${v:+ $v}: --upgrade-deps would update it$also to the latest release."
+	else
+		v=$(ollama_version "$ob")
+		say "Ollama${v:+ $v}: kept (--upgrade-deps updates it)."
+		if wants_judge && ollama_older "$ob"; then
+			warn "Decision models need Ollama $OLLAMA_JUDGE_MIN or later: the install would stop here; add --upgrade-deps."
+		fi
+	fi
+	models=$MODEL
+	[ "$JUDGE" = 0 ] || models="$models (decision model)"
+	[ -z "$JUDGE_MODELS" ] || models="$models; decision models $JUDGE_MODELS"
+	say "Ollama models: $models."
 }
 
 main() {
@@ -1150,6 +1273,7 @@ main() {
 	[ "$UNINSTALL" = 1 ] && { do_uninstall; return 0; }
 	detect_platform
 	infer_engine
+	load_judge_models
 	if [ "$ENGINE" = ollama,mt ]; then
 		[ -n "$MT_MODEL" ] || MT_MODEL=opus-mt-de
 		# KTMS counts the node's requests together: one slot would queue translations behind a chat.
@@ -1189,6 +1313,7 @@ main() {
 		mt) what="ktms-mt on $MT_ADDR" ;;
 		ollama,mt) what="Ollama on $OLLAMA_ADDR and ktms-mt on $MT_ADDR behind one node" ;;
 		esac
+		if has_engine ollama; then dry_run_ollama; fi
 		say "Dry run: would install into $BASE, run $what and register node $NODE_ID with $PROXY. Nothing was changed."
 		return 0
 	fi
@@ -1204,6 +1329,11 @@ main() {
 	import_legacy_key
 	store_key
 	stage_agent
+	new_agent="$BASE/bin/ktms-node"
+	[ "$AGENT_STAGED" = 0 ] || new_agent="$BASE/bin/ktms-node.new"
+	if wants_judge && ! agent_has_judge_model "$new_agent"; then
+		die "decision models (--judge, --judge-model) need node daemon 0.12.0 or later; pass a newer --version"
+	fi
 	install_schedule
 	if [ "$ENGINE" = ollama,mt ] && ! agent_has_extra_engine "$BASE/bin/ktms-node.new" && ! agent_has_extra_engine "$BASE/bin/ktms-node"; then
 		die "--engine ollama,mt needs node daemon 1.6.0-beta.5 or later; pass a newer --version"
@@ -1235,6 +1365,7 @@ main() {
 				svc_stop node
 				mv "$BASE/bin/ktms-node.prev" "$BASE/bin/ktms-node"
 				restore_schedule
+				JUDGE_MODELS=$(saved_judge_models) # the last good install's, as its unit had
 				write_node_service "$BASE/bin/ktms-node" # its flags, not the new daemon's
 				install_service node "$SVC_TMP" || true
 				svc_start node || true
@@ -1244,6 +1375,7 @@ main() {
 		fi
 	fi
 	rm -f "$BASE/schedule.prev"
+	save_judge_models
 	install_tray
 	print_status
 }
