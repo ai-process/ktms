@@ -322,7 +322,7 @@ func (g *Gateway) a2aCall(ctx context.Context, c *caller, agent, method string, 
 	}
 	if t.To != agent && t.From != agent {
 		// The task is the caller's, but not with the agent of this endpoint.
-		return nil, &rpcError{Code: codeTaskNotFound, Message: "no task " + t.TaskID + " with agent " + agent}
+		return nil, &rpcError{Code: codeTaskNotFound, Message: "no task " + t.TaskID + " with agent " + apikeys.Redact(agent)}
 	}
 	return t.a2a(history), nil
 }
@@ -457,7 +457,7 @@ func (g *Gateway) serveA2ACard(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(card)
 		return
 	}
-	http.Error(w, "not_found: no agent "+agent, http.StatusNotFound)
+	http.Error(w, "not_found: no agent "+apikeys.Redact(agent), http.StatusNotFound)
 }
 
 // baseURL is Keystone's address as the client reached it, through a proxy

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
+	"github.com/ai-process/ktms/internal/apikeys"
 )
 
 func main() {
@@ -108,8 +109,15 @@ context; admin:read is enough for every command that only reads.
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			a.t.tlsSet = cmd.Flags().Changed("tls")
+			for _, arg := range args {
+				if apikeys.LooksLikeKey(arg) {
+					// Refused before anything is sent: arguments name keys, and errors quote them.
+					return usageError{errors.New("an argument is a key itself: pass its name (ktms keys list, ktms node-keys list); keys go in files or environment variables")}
+				}
+			}
+			return nil
 		},
 	}
 	root.SetVersionTemplate("{{.Version}}\n")

@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/apikeys"
 	"github.com/ai-process/ktms/internal/circuitbreaker"
@@ -175,5 +178,64 @@ func TestExplainRouteBreakerAndShadow(t *testing.T) {
 	reader := &apikeys.Identity{KeyID: "key1", Scopes: []string{apikeys.ScopeAdminRead}}
 	if ex := s.ExplainRoute(context.Background(), reader, req); !strings.HasPrefix(ex.GetError(), "PERMISSION_DENIED") {
 		t.Fatalf("a key without generate: %v", ex)
+	}
+}
+
+// A plain key passed as the name is refused without being quoted back.
+func TestExplainRouteDoesNotEchoAKey(t *testing.T) {
+	s := &AdminServer{}
+	s.SetRouteExplainer(func(context.Context, *apikeys.Identity, *pb.ExplainRouteRequest) *pb.ExplainRouteResponse {
+		t.Fatal("explained a key passed as a name")
+		return nil
+	})
+	hex := strings.Repeat("0f", 32)
+	for _, key := range []string{apikeys.KeyPrefix + hex, apikeys.NodeKeyPrefix + hex, " " + apikeys.LegacyKeyPrefix + hex + "\n"} {
+		_, err := s.ExplainRoute(context.Background(), &pb.ExplainRouteRequest{ApiKeyName: key})
+		if status.Code(err) != codes.InvalidArgument || strings.Contains(err.Error(), hex[:16]) || !strings.Contains(err.Error(), "not the key itself") {
+			t.Fatalf("%.12q: err = %v", key, err)
+		}
+	}
+}
+
+// A key is never minted under a name that reads as a key: lookups refuse such names.
+func TestMintRefusesAKeyAsName(t *testing.T) {
+	s := &AdminServer{}
+	name := apikeys.KeyPrefix + strings.Repeat("0f", 32)
+	if _, err := s.MintAPIKey(context.Background(), &pb.MintAPIKeyRequest{Name: name, Scopes: []string{apikeys.ScopeGenerate}}); status.Code(err) != codes.InvalidArgument || strings.Contains(err.Error(), name[5:21]) {
+		t.Fatalf("MintAPIKey: %v", err)
+	}
+	if _, err := s.MintNodeKey(context.Background(), &pb.MintNodeKeyRequest{Name: name, NodeId: "n"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("MintNodeKey: %v", err)
+	}
+}
+
+// Handlers that take a key's name refuse the key itself, never storing or quoting it.
+func TestNameFieldsRefuseAKey(t *testing.T) {
+	s := &AdminServer{}
+	key := apikeys.KeyPrefix + strings.Repeat("0f", 32)
+	ctx := context.Background()
+	for name, call := range map[string]func() error{
+		"revoke": func() error { _, err := s.RevokeAPIKey(ctx, &pb.RevokeAPIKeyRequest{Name: key}); return err },
+		"policy": func() error { _, err := s.SetAPIKeyPolicy(ctx, &pb.SetAPIKeyPolicyRequest{Name: key}); return err },
+		"vendor set": func() error {
+			_, err := s.SetVendorKey(ctx, &pb.SetVendorKeyRequest{ApiKeyName: key, Vendor: "openai", PlainKey: "sk"})
+			return err
+		},
+		"vendor delete": func() error {
+			_, err := s.DeleteVendorKey(ctx, &pb.DeleteVendorKeyRequest{ApiKeyName: key, Vendor: "openai"})
+			return err
+		},
+		"spend": func() error {
+			_, err := s.GetSpend(ctx, &pb.GetSpendRequest{SubjectType: "key", SubjectId: key})
+			return err
+		},
+		"limit": func() error { return validateSpendScope("key", key, "month") },
+	} {
+		if err := call(); status.Code(err) != codes.InvalidArgument || strings.Contains(err.Error(), key[5:21]) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := statusText(status.Error(codes.InvalidArgument, "bad_request: unknown model "+key)); strings.Contains(got, key[5:21]) {
+		t.Errorf("statusText = %q", got)
 	}
 }

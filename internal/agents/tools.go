@@ -212,7 +212,7 @@ func (s *Service) Call(ctx context.Context, id *apikeys.Identity, tool string, a
 	}
 	switch {
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied):
-		return toolError(err.Error()), nil
+		return toolError(apikeys.Redact(err.Error())), nil
 	case err != nil:
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

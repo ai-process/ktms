@@ -328,6 +328,9 @@ func (s *AdminServer) MintNodeKey(ctx context.Context, req *pb.MintNodeKeyReques
 	if req.GetName() == "" || req.GetNodeId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "name and node_id are required")
 	}
+	if apikeys.LooksLikeKey(req.GetName()) {
+		return nil, status.Error(codes.InvalidArgument, "name is a key itself: name keys so a pasted key is never taken for a name")
+	}
 
 	plain, row, err := apikeys.GenerateNodeKey(
 		req.GetName(),

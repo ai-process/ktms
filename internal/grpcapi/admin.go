@@ -267,6 +267,9 @@ func validateSpendScope(subjectType, subjectID, period string) error {
 	if subjectID == "" {
 		return status.Error(codes.InvalidArgument, "subject_id is required")
 	}
+	if err := refuseKey("subject_id", subjectID); err != nil {
+		return err
+	}
 	if !spendlimit.ValidPeriod(period) {
 		return status.Error(codes.InvalidArgument, `period must be "day" or "month"`)
 	}
@@ -369,9 +372,21 @@ func mutationStatus(err error) error {
 
 // --- api keys ---
 
+// refuseKey answers a plain key sent where a key's name goes, without quoting
+// it: lookups would quote it back, and stores would keep it.
+func refuseKey(field, v string) error {
+	if apikeys.LooksLikeKey(v) {
+		return status.Errorf(codes.InvalidArgument, "%s takes a key's name (ktms keys list), not the key itself", field)
+	}
+	return nil
+}
+
 func (s *AdminServer) MintAPIKey(ctx context.Context, req *pb.MintAPIKeyRequest) (*pb.MintAPIKeyResponse, error) {
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	if apikeys.LooksLikeKey(req.GetName()) {
+		return nil, status.Error(codes.InvalidArgument, "name is a key itself: name keys so a pasted key is never taken for a name")
 	}
 	scopes, err := apikeys.NormalizeScopes(req.GetScopes())
 	if err != nil {
@@ -462,6 +477,9 @@ func (s *AdminServer) MintAPIKey(ctx context.Context, req *pb.MintAPIKeyRequest)
 }
 
 func (s *AdminServer) RevokeAPIKey(ctx context.Context, req *pb.RevokeAPIKeyRequest) (*pb.RevokeAPIKeyResponse, error) {
+	if err := refuseKey("name", req.GetName()); err != nil {
+		return nil, err
+	}
 	if err := s.db.DisableAPIKey(ctx, req.GetName()); err != nil {
 		return nil, dbStatus(err)
 	}
@@ -504,6 +522,9 @@ func (s *AdminServer) ListAPIKeys(ctx context.Context, req *pb.ListAPIKeysReques
 func (s *AdminServer) SetAPIKeyPolicy(ctx context.Context, req *pb.SetAPIKeyPolicyRequest) (*pb.SetAPIKeyPolicyResponse, error) {
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	if err := refuseKey("name", req.GetName()); err != nil {
+		return nil, err
 	}
 	allowed, rpm, tpm, err := keyPolicy(req.GetPolicy())
 	if err != nil {
@@ -551,6 +572,9 @@ func (s *AdminServer) SetVendorKey(ctx context.Context, req *pb.SetVendorKeyRequ
 	if req.GetPlainKey() == "" {
 		return nil, status.Error(codes.InvalidArgument, "plain_key is required")
 	}
+	if err := refuseKey("api_key_name", req.GetApiKeyName()); err != nil {
+		return nil, err
+	}
 	owner, err := s.db.GetAPIKeyByName(ctx, req.GetApiKeyName())
 	if err != nil {
 		return nil, dbStatus(err)
@@ -576,6 +600,9 @@ func (s *AdminServer) SetVendorKey(ctx context.Context, req *pb.SetVendorKeyRequ
 }
 
 func (s *AdminServer) DeleteVendorKey(ctx context.Context, req *pb.DeleteVendorKeyRequest) (*pb.DeleteVendorKeyResponse, error) {
+	if err := refuseKey("api_key_name", req.GetApiKeyName()); err != nil {
+		return nil, err
+	}
 	owner, err := s.db.GetAPIKeyByName(ctx, req.GetApiKeyName())
 	if err != nil {
 		return nil, dbStatus(err)
@@ -951,6 +978,9 @@ func (s *AdminServer) GetSpend(ctx context.Context, req *pb.GetSpendRequest) (*p
 	subject, id := req.GetSubjectType(), req.GetSubjectId()
 	if !spendlimit.ValidSubject(subject) || id == "" || id == spendlimit.Wildcard {
 		return nil, status.Error(codes.InvalidArgument, "subject_type must be key, user or team, with a subject_id")
+	}
+	if err := refuseKey("subject_id", id); err != nil {
+		return nil, err
 	}
 	out := &pb.GetSpendResponse{}
 	now := time.Now()

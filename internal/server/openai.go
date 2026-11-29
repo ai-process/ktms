@@ -830,7 +830,7 @@ func (a *OpenAIAPI) streamChat(ctx context.Context, w http.ResponseWriter, preq 
 		}
 		errData, _ := json.Marshal(map[string]any{
 			"error": map[string]any{
-				"message": err.Error(),
+				"message": apikeys.Redact(err.Error()),
 				"type":    "api_error",
 			},
 		})
@@ -2181,7 +2181,7 @@ func writeAPIError(w http.ResponseWriter, err error) {
 // apiError resolves err into the HTTP status, OpenAI error type, message and
 // machine-readable code, setting Retry-After when the client should wait.
 func apiError(w http.ResponseWriter, err error) (code int, typ, msg string, errCode any) {
-	st, _ := status.FromError(err)
+	st, _ := status.FromError(redactKeys(err))
 	code, typ = httpStatus(st.Code())
 	msg = st.Message()
 	// Machine-readable reasons ("throttled:rpm", "no_capable_model") become the code.
