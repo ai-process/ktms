@@ -133,17 +133,16 @@ func Match(snap *registry.Snapshot, needs map[string]string, attrs map[string]st
 // capture speech or image traffic just because its other predicates happen to
 // hold — that would hand back a chain FilterChain then strips to nothing.
 // nil means no rule is configured for this modality.
-// A modality call without needs is matched by rules without them.
+// A modality call reads as general: basic when it names no general need, so a
+// rule asking general: basic takes a call that sends no needs at all.
 func MatchModality(snap *registry.Snapshot, needs map[string]string, modalityKey, modality string, attrs map[string]string) *proxydb.Rule {
+	needs = ModalityNeeds(needs)
 	for _, r := range snap.Rules {
 		if r.Attributes[modalityKey] != modality {
 			continue
 		}
-		if len(needs) > 0 && !ruleTakes(r, modalityNeeds(needs)) {
+		if !ruleTakes(r, needs) {
 			continue
-		}
-		if len(needs) == 0 && (len(r.Needs) > 0 || r.Effort != "" && r.Effort != registry.EffortLow) {
-			continue // as in 1.6, where speech and images routed at low
 		}
 		matched := true
 		for k, v := range r.Attributes {
@@ -159,10 +158,10 @@ func MatchModality(snap *registry.Snapshot, needs map[string]string, modalityKey
 	return nil
 }
 
-// modalityNeeds reads a modality call without a general need as general:
+// ModalityNeeds reads a modality call without a general need as general:
 // basic, the level speech and images routed at in 1.6, so a rule with
 // effort low keeps taking a call that names only other topics.
-func modalityNeeds(needs map[string]string) map[string]string {
+func ModalityNeeds(needs map[string]string) map[string]string {
 	if _, ok := needs[registry.TopicGeneral]; ok {
 		return needs
 	}

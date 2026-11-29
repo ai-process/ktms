@@ -441,6 +441,11 @@ Speech, images, judgments and translation route by a reserved `attributes["modal
 - Only rules that name that modality match, over models that declare the matching capability.
 - They may state `needs`; without them only the modality filters (and, for translation, the language
   pair). A model described by efforts serves them only if it lists `EFFORT_LOW`, as in 1.6.
+- For matching rules, a call without a general need counts as `general: basic`: a rule asking only
+  `needs: {general: basic}` (or effort low, as in 1.6) takes calls without needs too,
+  `EvaluateRollouts` included, which has no needs field. A `needs` rule then filters its chain at
+  that level; an effort rule filters as in 1.6. Rules asking more, or another topic, still skip
+  such calls.
 - Without such a rule, and with competencies declared, selection picks among the models with that
   capability. Otherwise the call fails with `FAILED_PRECONDITION no_capable_model`.
 

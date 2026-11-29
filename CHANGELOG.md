@@ -15,6 +15,11 @@ All notable changes to KTMS are listed here. The format follows
   API's errors and the MCP gateway's and agents' answers have plain keys replaced by `<key redacted>`. The
   `ktms` command refuses an argument that is a key before sending anything, and a key can no longer be minted
   under a name that reads as a key (a prefix, then 32 or more hex digits).
+- A speech, image, judgment or translation call without needs counts as `general: basic` when rules are
+  matched: a rule asking `needs: {general: basic}` now takes it and filters its chain at that level, where
+  before only rules without needs (and at most effort low) did. `EvaluateRollouts`, which has no needs
+  field, reaches such a rule (a node judge rule, say) without `model_override`. Rules asking more, or
+  another topic, still skip a call without needs.
 
 ## [1.9.0] - 2026-11-28
 
