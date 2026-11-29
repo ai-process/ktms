@@ -7,6 +7,8 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-29
+
 ### Added
 - `install-node.sh --judge-model MODEL` serves an Ollama decision model beside `--model` (and translation):
   downloaded, reported and tagged `judge`; repeat it for several. The list is saved in
@@ -689,7 +691,8 @@ Backport on the 0.12 line.
 Releases before 0.10.0 are described on the
 [GitHub releases page](https://github.com/ai-process/ktms/releases).
 
-[Unreleased]: https://github.com/ai-process/ktms/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/ai-process/ktms/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/ai-process/ktms/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ai-process/ktms/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/ai-process/ktms/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ai-process/ktms/compare/v1.6.1...v1.7.0
