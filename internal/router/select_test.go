@@ -107,6 +107,60 @@ func TestMatchModalityWithTopicNeeds(t *testing.T) {
 	}
 }
 
+// A call without needs reads as general: basic: a rule asking that takes it
+// (Judge without needs, EvaluateRollouts, which has none), higher ones do not.
+func TestMatchModalityWithoutNeedsIsBasic(t *testing.T) {
+	judge := map[string]string{"modality": "judge"}
+	expert := &proxydb.Rule{Name: "expert", Priority: 4, Needs: map[string]string{"general": "expert"}, Attributes: judge, Enabled: true, Use: []string{"x"}}
+	code := &proxydb.Rule{Name: "code", Priority: 3, Needs: map[string]string{"code": "basic"}, Attributes: judge, Enabled: true, Use: []string{"x"}}
+	medium := &proxydb.Rule{Name: "medium", Priority: 2, Effort: registry.EffortMedium, Attributes: judge, Enabled: true, Use: []string{"x"}}
+	basic := &proxydb.Rule{Name: "node", Priority: 1, Needs: map[string]string{"general": "basic"}, Attributes: judge, Enabled: true, Use: []string{"x"}}
+	snap := registry.NewSnapshotForTest(nil, []*proxydb.Rule{expert, code, medium, basic}, nil, nil)
+	for _, needs := range []map[string]string{nil, {}, {"voice": "basic"}} {
+		if got := MatchModality(snap, needs, "modality", "judge", judge); got != basic {
+			t.Errorf("needs %v: got %v, want the general: basic rule", needs, got)
+		}
+	}
+	if got := MatchModality(snap, map[string]string{"general": "expert"}, "modality", "judge", judge); got != expert {
+		t.Errorf("an expert call: got %v", got)
+	}
+	// Which rules a call without needs takes, alone in the snapshot.
+	for _, c := range []struct {
+		rule  *proxydb.Rule
+		takes bool
+	}{
+		{&proxydb.Rule{}, true},
+		{&proxydb.Rule{Effort: registry.EffortLow}, true},
+		{&proxydb.Rule{Effort: registry.EffortLow, Needs: map[string]string{"general": "basic"}}, true},
+		{&proxydb.Rule{Effort: registry.EffortLow, Needs: map[string]string{"code": "basic"}}, false},
+		{&proxydb.Rule{Effort: registry.EffortMedium, Needs: map[string]string{"general": "basic"}}, false},
+		{&proxydb.Rule{Needs: map[string]string{"general": "basic", "code": "basic"}}, false},
+		{&proxydb.Rule{Needs: map[string]string{"general": "proficient"}}, false},
+	} {
+		c.rule.Name, c.rule.Attributes, c.rule.Enabled, c.rule.Use = "r", judge, true, []string{"x"}
+		one := registry.NewSnapshotForTest(nil, []*proxydb.Rule{c.rule}, nil, nil)
+		if got := MatchModality(one, nil, "modality", "judge", judge) != nil; got != c.takes {
+			t.Errorf("effort %q needs %v: takes = %v, want %v", c.rule.Effort, c.rule.Needs, got, c.takes)
+		}
+	}
+	// A call naming only another topic still counts as general: basic beside it.
+	voice := map[string]string{"voice": "basic"}
+	for _, c := range []struct {
+		needs map[string]string
+		takes bool
+	}{
+		{map[string]string{"general": "basic", "voice": "basic"}, true},
+		{map[string]string{"voice": "basic"}, true},
+		{map[string]string{"code": "basic"}, false},
+	} {
+		r := &proxydb.Rule{Name: "r", Needs: c.needs, Attributes: judge, Enabled: true, Use: []string{"x"}}
+		one := registry.NewSnapshotForTest(nil, []*proxydb.Rule{r}, nil, nil)
+		if got := MatchModality(one, voice, "modality", "judge", judge) != nil; got != c.takes {
+			t.Errorf("voice call, rule needs %v: takes = %v, want %v", c.needs, got, c.takes)
+		}
+	}
+}
+
 // Translation is billed by characters: selection ranks it by that price.
 func TestSelectRanksTranslateByChars(t *testing.T) {
 	a := comp("mt-a", registry.VendorOpenAI, 0, 0, map[string]string{"general": "basic"}, registry.CapabilityTranslate)

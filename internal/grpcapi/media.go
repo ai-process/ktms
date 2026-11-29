@@ -257,6 +257,7 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 	restricted := restrictedCall(ctx, id)
 	var chain []string
 	var ruleName string
+	var generalRule bool // the rule asks a general level: its chain is filtered as it matched
 	var models []*proxydb.Model
 	selected := false
 	if q.override != "" {
@@ -279,6 +280,7 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 			canaryKey := router.CanaryKey(routing)
 			chain = router.ResolveChain(rule, canaryKey)
 			ruleName = rule.Name
+			generalRule = rule.Needs[registry.TopicGeneral] != "" // an effort rule filters as in 1.6
 			tr.start(router.RouteModeDirect, chain, rule)
 		case snap.Selects():
 			selected = true
@@ -288,9 +290,9 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 				"no_capable_model: no %s rule configured", q.modality)
 		}
 	}
-	tr.matched(needs)
 
 	if selected {
+		tr.matched(needs)
 		placement := ""
 		if restricted {
 			placement = router.PlacementNodesOnly
@@ -299,10 +301,15 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 			return nil, err
 		}
 	} else {
-		if models, err = tr.filter(snap, chain, id.KeyID, needs, false, q.caps); err != nil {
+		chainNeeds := needs
+		if generalRule {
+			chainNeeds = router.ModalityNeeds(needs)
+		}
+		tr.matched(chainNeeds)
+		if models, err = tr.filter(snap, chain, id.KeyID, chainNeeds, false, q.caps); err != nil {
 			return nil, router.ToStatus(err)
 		}
-		if models, err = tr.mediaNarrow(needs, q.pair)(models); err != nil {
+		if models, err = tr.mediaNarrow(chainNeeds, q.pair)(models); err != nil {
 			return nil, err
 		}
 		tr.policy(ctx, id, models)
