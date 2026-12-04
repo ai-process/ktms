@@ -7,6 +7,8 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-04
+
 ### Changed
 - A failure of the vendor account moves the call to the next model of the chain at once, for text,
   streaming and media calls: `402` and the billing errors vendors send under other statuses (OpenAI's
@@ -705,7 +707,8 @@ Backport on the 0.12 line.
 Releases before 0.10.0 are described on the
 [GitHub releases page](https://github.com/ai-process/ktms/releases).
 
-[Unreleased]: https://github.com/ai-process/ktms/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/ai-process/ktms/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/ai-process/ktms/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/ai-process/ktms/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ai-process/ktms/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/ai-process/ktms/compare/v1.7.0...v1.8.0

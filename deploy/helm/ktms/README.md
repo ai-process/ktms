@@ -25,7 +25,7 @@ kubectl create secret generic ktms-secrets \
 ### 2. Install
 
 ```bash
-helm install ktms oci://ghcr.io/ai-process/charts/ktms --version 1.10.0 \
+helm install ktms oci://ghcr.io/ai-process/charts/ktms --version 1.11.0 \
   --set secrets.existingSecret=ktms-secrets
 ```
 
