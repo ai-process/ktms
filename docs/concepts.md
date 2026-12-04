@@ -114,6 +114,8 @@ Configurations without competencies still need a catch-all rule for every effort
 | Situation | What Keystone does |
 | --- | --- |
 | `429`, `5xx` or a transport error (reset, EOF on a reused connection) | Retries once on the same model, then the next model. A stream retries only before its first chunk. Vendor SDK retries are off, so one attempt is one vendor call. |
+| `402` (billing, credits) or `401`/`403` (vendor key revoked or without rights); also OpenAI `429 insufficient_quota`, Anthropic's low credit balance, Gemini `API_KEY_INVALID`, Bedrock credential errors | Moves to the next model at once, without a same-model retry: the account failed, not the request. Logged as `model skipped` with `reason=billing` or `reason=auth` and the client `key`. |
+| `400`, `404` (unknown model), `413`, `422` | Ends the chain: the request fails alike on every model. |
 | The vendor says to wait ≤ 1 s (`Retry-After`, `retry-after-ms`, Gemini `RetryInfo`) | Waits in place, then the same-model retry. |
 | It says to wait longer, on `429` or `503` | Pauses the model for that vendor key, up to `VENDOR_COOLDOWN_MAX`, and moves on. Clients sharing the vendor key share the pause. |
 | `CIRCUIT_BREAKER_FAIL_THRESHOLD` (5) failures in a row of a `(vendor, model)` | Opens the circuit: the model is skipped with no network call. After `CIRCUIT_BREAKER_COOLDOWN` (30 s) one probe goes through. |
@@ -125,6 +127,10 @@ Configurations without competencies still need a catch-all rule for every effort
 - Bedrock throttling carries no wait: it is retried and falls back as usual.
 - Pauses and breakers live in each replica's memory, so a replica learns of a pause from its own
   first rejected call. Metrics: `ktms_fallbacks_total{reason="cooldown"}`, `ktms_vendor_cooldowns_total`.
+- Vendor account failures are counted in `ktms_fallbacks_total{reason="billing"|"auth"}`, so an
+  empty balance or a revoked key shows before the chain runs out. They do not trip the breaker or
+  pause the model, so while the account stays broken every call still makes that one vendor call
+  first: fix the account or move the model down the chain.
 - Shadow traffic respects pauses but never starts one. Local node models are never paused: the
   node pool has its own admission.
 

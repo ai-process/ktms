@@ -118,15 +118,36 @@ func nextModelID(chain []*proxydb.Model, i int) string {
 
 // skipReason labels a skip-to-next error for the fallbacks metric.
 func skipReason(err error) string {
-	var cd *CoolingDown
-	switch {
-	case errors.As(err, &cd):
-		return "cooldown"
-	case errors.Is(err, circuitbreaker.ErrUpstreamTimeout):
-		return "upstream_timeout"
-	case llm.IsContentFilterError(err):
-		return "content_filter"
-	default:
-		return "capacity_exhausted"
+	if reason, ok := llm.VendorAccountReason(err); ok {
+		return reason
 	}
+	var cd *CoolingDown
+	if errors.As(err, &cd) {
+		return "cooldown"
+	}
+	if errors.Is(err, circuitbreaker.ErrUpstreamTimeout) {
+		return "upstream_timeout"
+	}
+	if llm.IsContentFilterError(err) {
+		return "content_filter"
+	}
+	return "capacity_exhausted"
+}
+
+// logSkip counts and logs a move to the next model. The client key names the
+// vendor credential that failed, which matters most for reason=auth.
+func logSkip(chain []*proxydb.Model, i int, m *proxydb.Model, key string, err error) {
+	reason := skipReason(err)
+	observability.FallbacksTotal.WithLabelValues(m.ID, nextModelID(chain, i), reason).Inc()
+	log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).Str("key", key).Str("reason", reason).
+		Msg("model skipped, trying next in chain")
+}
+
+// splitAccount keeps vendor account failures apart from the chain's last error:
+// a model that was only throttled, open or paused tells the caller more.
+func splitAccount(err, lastErr, accountErr error) (error, error) {
+	if _, ok := llm.VendorAccountReason(err); ok {
+		return lastErr, err
+	}
+	return err, accountErr
 }

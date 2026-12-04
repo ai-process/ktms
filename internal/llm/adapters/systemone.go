@@ -134,7 +134,7 @@ func (e *SystemOneError) vendor() string {
 }
 
 // HTTPStatus makes 429 and 5xx (including the vendor's 529 overloaded) retryable
-// through llm.IsRetryableError, leaving 401 and 422 terminal.
+// through llm.IsRetryableError, moves 401/402/403 to the next model and leaves 422 terminal.
 func (e *SystemOneError) HTTPStatus() int { return e.Status }
 
 type systemOneQuestion struct {

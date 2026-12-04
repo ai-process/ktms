@@ -7,6 +7,20 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- A failure of the vendor account moves the call to the next model of the chain at once, for text,
+  streaming and media calls: `402` and the billing errors vendors send under other statuses (OpenAI's
+  `429 insufficient_quota`, Anthropic's low credit balance) as `billing`; `401`, `403`, Gemini's
+  `API_KEY_INVALID` and Bedrock's credential errors as `auth`. Before, `402`, `401` and `403` ended the
+  chain with `vendor_error`, though another vendor's model would answer, and `insufficient_quota` was
+  retried on the same model. Each switch is logged (`model skipped`, with `reason` and the client `key`)
+  and counted in `ktms_fallbacks_total{reason="billing"|"auth"}`. Errors of the request itself (`400`,
+  `404`, `413`, `422`) still end the chain. A chain that runs out answers `vendor_error` only when every
+  model failed on its account; if another model was throttled, open or paused, the caller gets that
+  status, so it knows waiting may help.
+- Stream and media fallbacks log the same `model skipped, trying next in chain` line as text calls, with
+  the client `key`.
+
 ## [1.10.0] - 2026-11-29
 
 ### Added
