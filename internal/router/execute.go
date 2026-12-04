@@ -294,6 +294,7 @@ func Execute(ctx context.Context, th Throttle, r Request) (*llm.Response, *proxy
 	}
 	var (
 		lastErr          error
+		accountErr       error // a vendor account failure, reported only if nothing else held a model back
 		allThrottled     = true
 		allCircuitBroken = true
 		anyCircuitBroken = false
@@ -385,14 +386,12 @@ func Execute(ctx context.Context, th Throttle, r Request) (*llm.Response, *proxy
 			}
 			return resp, m, nil
 		}
-		lastErr = err
 		if llm.ShouldSkipToNextModel(err) {
-			reason := skipReason(err)
-			observability.FallbacksTotal.WithLabelValues(m.ID, nextModelID(r.Chain, i), reason).Inc()
-			log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).Str("reason", reason).
-				Msg("model skipped, trying next in chain")
+			logSkip(r.Chain, i, m, r.KeyName, err)
+			lastErr, accountErr = splitAccount(err, lastErr, accountErr)
 			continue
 		}
+		lastErr = err
 		var schemaErr *SchemaFailure
 		if errors.As(err, &schemaErr) {
 			nextModel := nextModelID(r.Chain, i)
@@ -410,10 +409,10 @@ func Execute(ctx context.Context, th Throttle, r Request) (*llm.Response, *proxy
 		}
 	}
 
-	return nil, nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, paused.retryAfter(len(r.Chain)))
+	return nil, nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, accountErr, paused.retryAfter(len(r.Chain)))
 }
 
-func exhaustedError(chainLen int, allCircuitBroken, allThrottled, anyCircuitBroken bool, throttledCount int, throttleKind string, lastErr error, retryAfter time.Duration) *ChainExhausted {
+func exhaustedError(chainLen int, allCircuitBroken, allThrottled, anyCircuitBroken bool, throttledCount int, throttleKind string, lastErr, accountErr error, retryAfter time.Duration) *ChainExhausted {
 	if chainLen > 0 && allCircuitBroken {
 		return &ChainExhausted{AllCircuitBroken: true}
 	}
@@ -430,6 +429,9 @@ func exhaustedError(chainLen int, allCircuitBroken, allThrottled, anyCircuitBrok
 		}
 		return &ChainExhausted{AllCircuitBroken: true}
 	}
+	if lastErr == nil {
+		lastErr = accountErr
+	}
 	return &ChainExhausted{Last: lastErr, AnyCircuitBroken: anyCircuitBroken, RetryAfter: retryAfter}
 }
 
@@ -441,6 +443,7 @@ func ExecuteStream(ctx context.Context, th Throttle, r Request, onChunk func(*pr
 	}
 	var (
 		lastErr          error
+		accountErr       error // a vendor account failure, reported only if nothing else held a model back
 		allThrottled     = true
 		allCircuitBroken = true
 		anyCircuitBroken = false
@@ -730,21 +733,19 @@ func ExecuteStream(ctx context.Context, th Throttle, r Request, onChunk func(*pr
 			return m, nil
 		}
 
-		lastErr = err
 		if firstChunkSent {
 			return m, err
 		}
 
-		if errors.Is(err, llm.ErrStreamingNotSupported) {
-			log.Warn().Str("model", m.ID).Msg("streaming not supported, trying next in chain")
+		if llm.ShouldSkipToNextModel(err) {
+			logSkip(r.Chain, i, m, r.KeyName, err)
+			lastErr, accountErr = splitAccount(err, lastErr, accountErr)
 			continue
 		}
+		lastErr = err
 
-		if llm.ShouldSkipToNextModel(err) {
-			reason := skipReason(err)
-			observability.FallbacksTotal.WithLabelValues(m.ID, nextModelID(r.Chain, i), reason).Inc()
-			log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).Str("reason", reason).
-				Msg("model skipped in stream, trying next in chain")
+		if errors.Is(err, llm.ErrStreamingNotSupported) {
+			log.Warn().Str("model", m.ID).Msg("streaming not supported, trying next in chain")
 			continue
 		}
 
@@ -755,7 +756,7 @@ func ExecuteStream(ctx context.Context, th Throttle, r Request, onChunk func(*pr
 		}
 	}
 
-	return nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, paused.retryAfter(len(r.Chain)))
+	return nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, accountErr, paused.retryAfter(len(r.Chain)))
 }
 
 // callAndCheck checks what the vendor may not have enforced (soft-schema text,
@@ -907,7 +908,7 @@ type MediaRequest struct {
 // includes a TTS reply that carried no audio — moves to the next model, so a
 // vendor that answers without speech degrades to another rather than failing.
 func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Model, error) {
-	var lastErr error
+	var lastErr, accountErr error
 	allThrottled := true
 	allCircuitBroken := true
 	anyCircuitBroken := false
@@ -1001,17 +1002,15 @@ func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Mo
 		if err == nil {
 			return m, nil
 		}
+		if llm.ShouldSkipToNextModel(err) {
+			logSkip(r.Chain, i, m, r.KeyName, err)
+			lastErr, accountErr = splitAccount(err, lastErr, accountErr)
+			continue
+		}
 		// A refusal of this request (media limits, a safety block) tells the caller
 		// more than a later model that cannot judge at all, so it is what they see.
 		if !errors.Is(err, llm.ErrJudgmentUnsupported) || !(errors.Is(lastErr, llm.ErrInvalidMedia) || errors.Is(lastErr, llm.ErrContentBlocked)) {
 			lastErr = err
-		}
-		if llm.ShouldSkipToNextModel(err) {
-			reason := skipReason(err)
-			observability.FallbacksTotal.WithLabelValues(m.ID, nextModelID(r.Chain, i), reason).Inc()
-			log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).Str("reason", reason).
-				Msg("skipping to next model in chain")
-			continue
 		}
 		if !llm.IsRetryableError(err) {
 			log.Error().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).
@@ -1022,5 +1021,5 @@ func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Mo
 			Msg("media call failed, trying next in chain")
 	}
 
-	return nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, paused.retryAfter(len(r.Chain)))
+	return nil, exhaustedError(len(r.Chain), allCircuitBroken, allThrottled, anyCircuitBroken, throttledCount, throttleKind, lastErr, accountErr, paused.retryAfter(len(r.Chain)))
 }

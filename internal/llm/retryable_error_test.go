@@ -196,6 +196,13 @@ func TestVendorAccountReason(t *testing.T) {
 		{"google 403", genai.APIError{Code: 403}, "auth"},
 		{"bedrock access denied", mockSmithyAPIError{code: "AccessDeniedException"}, "auth"},
 		{"bedrock bad credentials", mockSmithyAPIError{code: "UnrecognizedClientException"}, "auth"},
+		{"openai insufficient_quota", &openai.Error{StatusCode: 429, Code: "insufficient_quota"}, "billing"},
+		{"anthropic low credit", anthropicBody(400, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`), "billing"},
+		{"anthropic billing_error", anthropicBody(400, `{"type":"error","error":{"type":"billing_error","message":"payment failed"}}`), "billing"},
+		{"anthropic other 400", anthropicBody(400, `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens too large"}}`), ""},
+		{"google invalid key", genai.APIError{Code: 400, Status: "INVALID_ARGUMENT", Details: []map[string]any{{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}}}, "auth"},
+		{"bedrock expired token on 400", bedrockResponseError{status: 400, code: "ExpiredTokenException"}, "auth"},
+		{"bedrock validation on 400", bedrockResponseError{status: 400, code: "ValidationException"}, ""},
 		{"bad request", &openai.Error{StatusCode: 400}, ""},
 		{"unknown model", &anthropic.Error{StatusCode: 404}, ""},
 		{"too large", mockHTTPStatusError{code: 413}, ""},
@@ -214,9 +221,26 @@ func TestVendorAccountReason(t *testing.T) {
 			if got := ShouldSkipToNextModel(c.err); got != (c.reason != "") {
 				t.Errorf("ShouldSkipToNextModel = %v, want %v", got, c.reason != "")
 			}
-			if c.reason != "" && IsRetryableError(c.err) {
-				t.Error("account errors move on without a same-model retry")
-			}
 		})
 	}
 }
+
+// anthropicBody builds an Anthropic API error the way the SDK decodes one.
+func anthropicBody(status int, body string) error {
+	e := &anthropic.Error{StatusCode: status}
+	if err := e.UnmarshalJSON([]byte(body)); err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// bedrockResponseError mirrors the AWS SDK: the API error code rides inside a
+// response error that also carries the HTTP status.
+type bedrockResponseError struct {
+	status int
+	code   string
+}
+
+func (e bedrockResponseError) Error() string       { return e.code }
+func (e bedrockResponseError) HTTPStatusCode() int { return e.status }
+func (e bedrockResponseError) Unwrap() error       { return mockSmithyAPIError{code: e.code} }

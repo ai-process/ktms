@@ -58,7 +58,8 @@ const (
 // INVALID_ARGUMENT: "guardrail_violation" (PII or prompt injection detected),
 // "bad_request: <message>" (validation errors, empty batch, duplicate custom_id).
 // UNIMPLEMENTED: "ffmpeg_missing: <hint>" (Gemini speech synthesis without ffmpeg).
-// INTERNAL "vendor_error" = terminal vendor failure.
+// INTERNAL "vendor_error" = terminal vendor failure, or every model of the chain
+// failed on its vendor account (billing or vendor key); do not retry as-is.
 type GatewayServiceClient interface {
 	GenerateText(ctx context.Context, in *GenerateTextRequest, opts ...grpc.CallOption) (*GenerateTextResponse, error)
 	GenerateTextStream(ctx context.Context, in *GenerateTextStreamRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GenerateTextChunk], error)
@@ -283,7 +284,8 @@ func (c *gatewayServiceClient) CancelBatch(ctx context.Context, in *CancelBatchR
 // INVALID_ARGUMENT: "guardrail_violation" (PII or prompt injection detected),
 // "bad_request: <message>" (validation errors, empty batch, duplicate custom_id).
 // UNIMPLEMENTED: "ffmpeg_missing: <hint>" (Gemini speech synthesis without ffmpeg).
-// INTERNAL "vendor_error" = terminal vendor failure.
+// INTERNAL "vendor_error" = terminal vendor failure, or every model of the chain
+// failed on its vendor account (billing or vendor key); do not retry as-is.
 type GatewayServiceServer interface {
 	GenerateText(context.Context, *GenerateTextRequest) (*GenerateTextResponse, error)
 	GenerateTextStream(*GenerateTextStreamRequest, grpc.ServerStreamingServer[GenerateTextChunk]) error

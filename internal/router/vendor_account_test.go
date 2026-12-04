@@ -114,3 +114,35 @@ func TestToStatusAccountErrorIsVendorError(t *testing.T) {
 		t.Errorf("ToStatus = %v %q, want Internal vendor_error", st.Code(), st.Message())
 	}
 }
+
+// The status must not depend on chain order: a model held back by a throttle
+// or a 5xx says more than another model's account failure.
+func TestExecuteAccountErrorDoesNotHideOtherFailures(t *testing.T) {
+	run := func(th Throttle, errs map[string]error) error {
+		adapters := map[string]llm.ClientAdapter{}
+		for id, e := range errs {
+			adapters[id] = &fakeAdapter{responses: []func() (*llm.Response, error){fail(e)}}
+		}
+		_, _, err := Execute(context.Background(), th, Request{
+			Chain:   []*proxydb.Model{model("a", registry.VendorAnthropic, registry.EffortLow), model("b", registry.VendorOpenAI, registry.EffortLow)},
+			KeyName: "k", Chat: llm.NewChatContext(),
+			Adapter: func(m *proxydb.Model) (llm.ClientAdapter, error) { return adapters[m.ID], nil },
+		})
+		return ToStatus(err)
+	}
+	throttled := &recordingThrottle{rpmDeny: map[string]bool{"b": true}}
+	if st := status.Convert(run(throttled, map[string]error{"a": vendorStatus(402)})); st.Code() != codes.ResourceExhausted || st.Message() != "throttled:rpm" {
+		t.Errorf("402 then throttled = %v %q, want ResourceExhausted throttled:rpm", st.Code(), st.Message())
+	}
+	for name, errs := range map[string]map[string]error{
+		"401 then 503": {"a": vendorStatus(401), "b": vendorStatus(503)},
+		"503 then 401": {"a": vendorStatus(503), "b": vendorStatus(401)},
+	} {
+		if code := status.Code(run(&recordingThrottle{}, errs)); code != codes.Unavailable {
+			t.Errorf("%s = %v, want Unavailable", name, code)
+		}
+	}
+	if st := status.Convert(run(&recordingThrottle{}, map[string]error{"a": vendorStatus(402), "b": vendorStatus(403)})); st.Code() != codes.Internal || st.Message() != "vendor_error" {
+		t.Errorf("all account = %v %q, want Internal vendor_error", st.Code(), st.Message())
+	}
+}

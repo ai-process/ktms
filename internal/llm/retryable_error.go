@@ -184,6 +184,9 @@ func VendorAccountReason(err error) (string, bool) {
 	if err == nil {
 		return "", false
 	}
+	if reason, ok := accountReasonByBody(err); ok {
+		return reason, true
+	}
 	if code, ok := ExtractHTTPStatusCode(err); ok {
 		switch code {
 		case 402:
@@ -191,8 +194,14 @@ func VendorAccountReason(err error) (string, bool) {
 		case 401, 403:
 			return "auth", true
 		}
-		return "", false
 	}
+	return "", false
+}
+
+// accountReasonByBody catches account failures that vendors send under other
+// statuses: OpenAI's 429 insufficient_quota, Gemini's 400 API_KEY_INVALID,
+// Anthropic's low credit balance on 400, and Bedrock's credential errors.
+func accountReasonByBody(err error) (string, bool) {
 	type smithyAPIError interface {
 		ErrorCode() string
 	}
@@ -201,6 +210,25 @@ func VendorAccountReason(err error) (string, bool) {
 		switch smithyErr.ErrorCode() {
 		case "AccessDeniedException", "UnrecognizedClientException", "ExpiredTokenException":
 			return "auth", true
+		}
+	}
+	var openaiErr *openai.Error
+	if errors.As(err, &openaiErr) && openaiErr != nil && openaiErr.Code == "insufficient_quota" {
+		return "billing", true
+	}
+	var anthropicErr *anthropic.Error
+	if errors.As(err, &anthropicErr) && anthropicErr != nil {
+		if anthropicErr.Type() == "billing_error" ||
+			strings.Contains(strings.ToLower(anthropicErr.RawJSON()), "credit balance is too low") {
+			return "billing", true
+		}
+	}
+	var genaiErr genai.APIError
+	if errors.As(err, &genaiErr) {
+		for _, d := range genaiErr.Details {
+			if d["reason"] == "API_KEY_INVALID" {
+				return "auth", true
+			}
 		}
 	}
 	return "", false
