@@ -1007,7 +1007,9 @@ func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Mo
 			lastErr = err
 		}
 		if llm.ShouldSkipToNextModel(err) {
-			log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).
+			reason := skipReason(err)
+			observability.FallbacksTotal.WithLabelValues(m.ID, nextModelID(r.Chain, i), reason).Inc()
+			log.Warn().Err(err).Str("model", m.ID).Str("vendor", m.Vendor).Str("reason", reason).
 				Msg("skipping to next model in chain")
 			continue
 		}

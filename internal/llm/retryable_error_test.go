@@ -180,3 +180,43 @@ func TestExtractHTTPStatusCode(t *testing.T) {
 		}
 	}
 }
+
+func TestVendorAccountReason(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		reason string
+	}{
+		{"anthropic 402", &anthropic.Error{StatusCode: 402}, "billing"},
+		{"openai 402", &openai.Error{StatusCode: 402}, "billing"},
+		{"google 402", genai.APIError{Code: 402}, "billing"},
+		{"wrapped 402", fmt.Errorf("typesafe: %w", mockHTTPStatusError{code: 402}), "billing"},
+		{"anthropic 401", &anthropic.Error{StatusCode: 401}, "auth"},
+		{"openai 403", &openai.Error{StatusCode: 403}, "auth"},
+		{"google 403", genai.APIError{Code: 403}, "auth"},
+		{"bedrock access denied", mockSmithyAPIError{code: "AccessDeniedException"}, "auth"},
+		{"bedrock bad credentials", mockSmithyAPIError{code: "UnrecognizedClientException"}, "auth"},
+		{"bad request", &openai.Error{StatusCode: 400}, ""},
+		{"unknown model", &anthropic.Error{StatusCode: 404}, ""},
+		{"too large", mockHTTPStatusError{code: 413}, ""},
+		{"unprocessable", genai.APIError{Code: 422}, ""},
+		{"rate limit", &openai.Error{StatusCode: 429}, ""},
+		{"bedrock validation", mockSmithyAPIError{code: "ValidationException"}, ""},
+		{"plain", errors.New("boom"), ""},
+		{"nil", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			reason, ok := VendorAccountReason(c.err)
+			if reason != c.reason || ok != (c.reason != "") {
+				t.Errorf("VendorAccountReason = %q, %v; want %q", reason, ok, c.reason)
+			}
+			if got := ShouldSkipToNextModel(c.err); got != (c.reason != "") {
+				t.Errorf("ShouldSkipToNextModel = %v, want %v", got, c.reason != "")
+			}
+			if c.reason != "" && IsRetryableError(c.err) {
+				t.Error("account errors move on without a same-model retry")
+			}
+		})
+	}
+}

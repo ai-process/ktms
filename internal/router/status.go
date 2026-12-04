@@ -90,7 +90,10 @@ func ToStatus(err error) error {
 		if exhausted.AllThrottled {
 			return throttledStatus(exhausted.ThrottleKind, time.Now())
 		}
-		if llm.IsRetryableError(exhausted.Last) || llm.ShouldSkipToNextModel(exhausted.Last) {
+		// A chain that ended on the vendor's billing or keys needs the operator,
+		// not a client retry, so it stays vendor_error.
+		if _, account := llm.VendorAccountReason(exhausted.Last); !account &&
+			(llm.IsRetryableError(exhausted.Last) || llm.ShouldSkipToNextModel(exhausted.Last)) {
 			return unavailableStatus(exhausted)
 		}
 		return status.Error(codes.Internal, "vendor_error")

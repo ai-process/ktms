@@ -154,7 +154,7 @@ func IsContentFilterError(err error) bool {
 			return true
 		}
 	}
-	msg := strings.ToLower(err.Error())
+	msg := strings.ToLower(safeErrorString(err))
 	if strings.Contains(msg, "content filter") || strings.Contains(msg, "guardrail intervened") {
 		return true
 	}
@@ -171,7 +171,39 @@ func ShouldSkipToNextModel(err error) bool {
 	if errors.As(err, &s) {
 		return s.SkipToNextModel()
 	}
+	if _, ok := VendorAccountReason(err); ok {
+		return true
+	}
 	return IsContentFilterError(err)
+}
+
+// VendorAccountReason classifies failures of the vendor account rather than of
+// the request: "billing" for 402 (credits, payment), "auth" for 401/403 (key
+// revoked or without rights). Another vendor's model can still answer these.
+func VendorAccountReason(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	if code, ok := ExtractHTTPStatusCode(err); ok {
+		switch code {
+		case 402:
+			return "billing", true
+		case 401, 403:
+			return "auth", true
+		}
+		return "", false
+	}
+	type smithyAPIError interface {
+		ErrorCode() string
+	}
+	var smithyErr smithyAPIError
+	if errors.As(err, &smithyErr) {
+		switch smithyErr.ErrorCode() {
+		case "AccessDeniedException", "UnrecognizedClientException", "ExpiredTokenException":
+			return "auth", true
+		}
+	}
+	return "", false
 }
 
 // CapacityExhausted marks errors caused by local queue or pool saturation.

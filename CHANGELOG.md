@@ -7,6 +7,14 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- A vendor's `402` (billing, credits) or `401`/`403` (vendor key revoked or without rights) moves the call
+  to the next model of the chain at once, for text, streaming and media calls. Before, it ended the chain
+  with `vendor_error`, though another vendor's model would answer. Each switch is logged as
+  `model skipped` with `reason=billing` or `reason=auth` and counted in
+  `ktms_fallbacks_total{reason="billing"|"auth"}`. Errors of the request itself (`400`, `404`, `413`,
+  `422`) still end the chain, and a chain that runs out on account errors still answers `vendor_error`.
+
 ## [1.10.0] - 2026-11-29
 
 ### Added

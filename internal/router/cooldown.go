@@ -119,14 +119,17 @@ func nextModelID(chain []*proxydb.Model, i int) string {
 // skipReason labels a skip-to-next error for the fallbacks metric.
 func skipReason(err error) string {
 	var cd *CoolingDown
-	switch {
-	case errors.As(err, &cd):
+	if errors.As(err, &cd) {
 		return "cooldown"
-	case errors.Is(err, circuitbreaker.ErrUpstreamTimeout):
-		return "upstream_timeout"
-	case llm.IsContentFilterError(err):
-		return "content_filter"
-	default:
-		return "capacity_exhausted"
 	}
+	if errors.Is(err, circuitbreaker.ErrUpstreamTimeout) {
+		return "upstream_timeout"
+	}
+	if llm.IsContentFilterError(err) {
+		return "content_filter"
+	}
+	if reason, ok := llm.VendorAccountReason(err); ok {
+		return reason
+	}
+	return "capacity_exhausted"
 }

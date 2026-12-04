@@ -54,7 +54,7 @@ says what to do; the reason says why. Over HTTP the same reason is the `code` of
 | `UNAUTHENTICATED` / `PERMISSION_DENIED` | – | The key is missing or invalid, or lacks the scope. |
 | `NOT_FOUND` | – | Unknown batch ID. |
 | `UNIMPLEMENTED` | `ffmpeg_missing` | Gemini speech without ffmpeg (the slim image). Install ffmpeg or use the `:audio` image. |
-| `INTERNAL` | `vendor_error` | A terminal vendor failure. |
+| `INTERNAL` | `vendor_error` | A terminal vendor failure, or every model of the chain failed on its vendor account (`402`, `401`, `403`): top up the balance or replace the vendor key. |
 
 In short: `UNAVAILABLE` → retry with backoff; `RESOURCE_EXHAUSTED` → wait as long as it says
 (`RetryInfo`, HTTP `Retry-After`), or back off when it says nothing. Every other status fails the
