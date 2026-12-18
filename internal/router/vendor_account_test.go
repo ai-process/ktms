@@ -68,8 +68,50 @@ func TestExecuteAdvancesPastShutDownModel(t *testing.T) {
 	if err != nil || m.ID != "next" {
 		t.Fatalf("model=%v err=%v, want the next model", m, err)
 	}
+	if broken.calls != 1 {
+		t.Errorf("shut-down model called %d times, want 1", broken.calls)
+	}
 	if got := testutil.ToFloat64(metric) - before; got != 1 {
 		t.Errorf("fallbacks_total{reason=model_not_found} grew by %v, want 1", got)
+	}
+}
+
+var modelGone = genai.APIError{Code: 404, Status: "NOT_FOUND", Message: "models/gemini-2.0-flash is not found for API version v1beta"}
+
+func TestExecuteStreamAdvancesPastShutDownModel(t *testing.T) {
+	broken := &fakeStreamAdapter{stream: func(context.Context, *llm.ChatContext, func(llm.StreamChunk) error) error {
+		return modelGone
+	}}
+	healthy := &fakeStreamAdapter{stream: func(_ context.Context, _ *llm.ChatContext, onChunk func(llm.StreamChunk) error) error {
+		return onChunk(llm.StreamChunk{Delta: "hi"})
+	}}
+	adapters := map[string]llm.ClientAdapter{"gpt-4o": broken, "gpt-6-luna": healthy}
+	m, err := ExecuteStream(context.Background(), &recordingThrottle{}, Request{
+		Chain:   []*proxydb.Model{model("gpt-4o", registry.VendorOpenAI, registry.EffortLow), model("gpt-6-luna", registry.VendorOpenAI, registry.EffortLow)},
+		KeyName: "k", Chat: llm.NewChatContext(),
+		Adapter: func(m *proxydb.Model) (llm.ClientAdapter, error) { return adapters[m.ID], nil },
+	}, func(*proxydb.Model, llm.StreamChunk) error { return nil })
+	if err != nil || m.ID != "gpt-6-luna" {
+		t.Fatalf("model=%v err=%v, want the next model", m, err)
+	}
+}
+
+// A chain of shut-down models needs the operator, so the caller gets
+// vendor_error, not a status that invites retries.
+func TestChainOfShutDownModelsIsVendorError(t *testing.T) {
+	gone := func() (*llm.Response, error) { return nil, modelGone }
+	adapters := map[string]llm.ClientAdapter{
+		"a": &fakeAdapter{responses: []func() (*llm.Response, error){gone}},
+		"b": &fakeAdapter{responses: []func() (*llm.Response, error){gone}},
+	}
+	_, _, err := Execute(context.Background(), &recordingThrottle{}, Request{
+		Chain:   []*proxydb.Model{model("a", registry.VendorOpenAI, registry.EffortLow), model("b", registry.VendorOpenAI, registry.EffortLow)},
+		KeyName: "k", Chat: llm.NewChatContext(),
+		Adapter: func(m *proxydb.Model) (llm.ClientAdapter, error) { return adapters[m.ID], nil },
+	})
+	st, _ := status.FromError(ToStatus(err))
+	if st.Code() != codes.Internal || st.Message() != "vendor_error" {
+		t.Fatalf("status = %v %q, want Internal vendor_error", st.Code(), st.Message())
 	}
 }
 

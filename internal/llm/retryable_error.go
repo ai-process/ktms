@@ -241,10 +241,17 @@ func accountReasonByBody(err error) (string, bool) {
 
 // modelNotFound reports that the vendor does not serve the requested model, as
 // after a shutdown. A bare 404 is not enough: it can name a file or a batch.
+// OpenAI's 403 model_not_found is a project without access: that stays auth.
 func modelNotFound(err error) bool {
 	var openaiErr *openai.Error
 	if errors.As(err, &openaiErr) && openaiErr != nil {
-		return openaiErr.Code == "model_not_found"
+		switch openaiErr.Code {
+		case "model_not_found", "DeploymentNotFound": // OpenAI; Azure
+			return openaiErr.StatusCode == 404
+		case "model_decommissioned": // Groq, on 400
+			return true
+		}
+		return false
 	}
 	var anthropicErr *anthropic.Error
 	if errors.As(err, &anthropicErr) && anthropicErr != nil {
