@@ -132,7 +132,7 @@ Then it writes `ktms.yaml` with the default models and rules of those vendors, s
 applies it:
 
 ```text
-+ model gpt-4o-mini
++ model gpt-6-luna
 + api key my-app
 + vendor key my-app/openai
 ~ rules (4 rules, replaced together)

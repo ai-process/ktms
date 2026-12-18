@@ -309,7 +309,7 @@ state, in parallel.
 - Image URLs must be `https` and are forwarded, not fetched. Guardrails inspect text parts only.
 - Limits: 32 parts, 16 MiB of media, 16384 embedding dimensions.
 - Judge vendors: [TypeSafe](https://typesafe.ai) (`jev-latest`, billing input only) and
-  [OpenAI](https://openai.com) (`gpt-6-luna`, billing input and output tokens). Both write no text
+  [OpenAI](https://openai.com) (`gpt-4o-mini`, billing input and output tokens). Both write no text
   and declare the `judge` capability.
 
 ## Translation
@@ -348,7 +348,7 @@ models:
     efforts: [EFFORT_LOW]
     capabilities: [translate]
     languages: {source: ["*"], target: ["*"]}
-  - id: gemini-2.5-flash
+  - id: gemini-3.5-flash-lite
     vendor: google
     efforts: [EFFORT_LOW, EFFORT_MEDIUM]
     capabilities: [translate]
@@ -359,11 +359,11 @@ rules:
   - name: translate             # local MT first, then the local LLM, then the cloud
     priority: 170
     attributes: {modality: translate}
-    use: [opus-mt-de, gemma4:26b, gemini-2.5-flash]
+    use: [opus-mt-de, gemma4:26b, gemini-3.5-flash-lite]
   - name: translate-gemma       # a pipeline that asks for Gemma by an attribute
     priority: 171
     attributes: {modality: translate, engine: gemma}
-    use: [gemma4:26b, gemini-2.5-flash]
+    use: [gemma4:26b, gemini-3.5-flash-lite]
 ```
 
 - **A chat model** translates through a prompt Keystone writes: the texts go as JSON data, the reply
