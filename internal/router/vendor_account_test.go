@@ -50,6 +50,29 @@ func TestExecuteAdvancesOnVendorAccountError(t *testing.T) {
 	}
 }
 
+// A model the vendor shut down answers 404 for every request: the next model
+// of the chain gets the call, unlike a 404 about the request.
+func TestExecuteAdvancesPastShutDownModel(t *testing.T) {
+	gone := genai.APIError{Code: 404, Status: "NOT_FOUND", Message: "models/gemini-2.0-flash is not found for API version v1beta"}
+	broken := &fakeAdapter{responses: []func() (*llm.Response, error){fail(gone)}}
+	healthy := &fakeAdapter{responses: []func() (*llm.Response, error){ok("hello")}}
+	adapters := map[string]llm.ClientAdapter{"gemini-2.0-flash": broken, "next": healthy}
+	metric := observability.FallbacksTotal.WithLabelValues("gemini-2.0-flash", "next", "model_not_found")
+	before := testutil.ToFloat64(metric)
+
+	_, m, err := Execute(context.Background(), &recordingThrottle{}, Request{
+		Chain:   []*proxydb.Model{model("gemini-2.0-flash", registry.VendorGoogle, registry.EffortLow), model("next", registry.VendorOpenAI, registry.EffortLow)},
+		KeyName: "k", Chat: llm.NewChatContext(),
+		Adapter: func(m *proxydb.Model) (llm.ClientAdapter, error) { return adapters[m.ID], nil },
+	})
+	if err != nil || m.ID != "next" {
+		t.Fatalf("model=%v err=%v, want the next model", m, err)
+	}
+	if got := testutil.ToFloat64(metric) - before; got != 1 {
+		t.Errorf("fallbacks_total{reason=model_not_found} grew by %v, want 1", got)
+	}
+}
+
 // Errors of the request itself fail alike on every model, so they end the chain.
 func TestExecuteStopsOnRequestError(t *testing.T) {
 	for _, code := range []int{400, 404, 413, 422} {

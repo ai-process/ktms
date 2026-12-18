@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -179,10 +180,14 @@ func ShouldSkipToNextModel(err error) bool {
 
 // VendorAccountReason classifies failures of the vendor account rather than of
 // the request: "billing" for 402 (credits, payment), "auth" for 401/403 (key
-// revoked or without rights). Another vendor's model can still answer these.
+// revoked or without rights), "model_not_found" for a model the vendor shut down
+// or never had. Another model of the chain can still answer these.
 func VendorAccountReason(err error) (string, bool) {
 	if err == nil {
 		return "", false
+	}
+	if modelNotFound(err) {
+		return "model_not_found", true
 	}
 	if reason, ok := accountReasonByBody(err); ok {
 		return reason, true
@@ -232,6 +237,34 @@ func accountReasonByBody(err error) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// modelNotFound reports that the vendor does not serve the requested model, as
+// after a shutdown. A bare 404 is not enough: it can name a file or a batch.
+func modelNotFound(err error) bool {
+	var openaiErr *openai.Error
+	if errors.As(err, &openaiErr) && openaiErr != nil {
+		return openaiErr.Code == "model_not_found"
+	}
+	var anthropicErr *anthropic.Error
+	if errors.As(err, &anthropicErr) && anthropicErr != nil {
+		if anthropicErr.StatusCode != 404 || anthropicErr.Type() != "not_found_error" {
+			return false
+		}
+		var body struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		return json.Unmarshal([]byte(anthropicErr.RawJSON()), &body) == nil &&
+			strings.HasPrefix(body.Error.Message, "model:")
+	}
+	var genaiErr genai.APIError
+	if errors.As(err, &genaiErr) {
+		return genaiErr.Code == 404 && genaiErr.Status == "NOT_FOUND" &&
+			strings.HasPrefix(genaiErr.Message, "models/")
+	}
+	return false
 }
 
 // CapacityExhausted marks errors caused by local queue or pool saturation.

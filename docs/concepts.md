@@ -131,6 +131,10 @@ Configurations without competencies still need a catch-all rule for every effort
   empty balance or a revoked key shows before the chain runs out. They do not trip the breaker or
   pause the model, so while the account stays broken every call still makes that one vendor call
   first: fix the account or move the model down the chain.
+- A model the vendor shut down (OpenAI `model_not_found`, Anthropic `not_found_error` about the model,
+  Gemini `NOT_FOUND` for `models/...`) moves the call on the same way, as
+  `ktms_fallbacks_total{reason="model_not_found"}`. Replace the model in its rules: every call still
+  tries it first. Other `404`s are errors of the request and end the chain.
 - Shadow traffic respects pauses but never starts one. Local node models are never paused: the
   node pool has its own admission.
 
