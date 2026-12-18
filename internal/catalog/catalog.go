@@ -134,10 +134,15 @@ func Parse(data []byte) (*Catalog, error) {
 			c.index[k] = e
 		}
 	}
+	// One hop only: a redirect to a redirected id could loop in PricesAt.
 	for _, e := range c.Models {
 		if e.Redirect != "" {
-			if _, ok := c.index[key(e.Vendor, e.Redirect)]; !ok {
+			target, ok := c.index[key(e.Vendor, e.Redirect)]
+			if !ok {
 				return nil, fmt.Errorf("%s: redirect target %s not in the catalog", e.ID, e.Redirect)
+			}
+			if target.Redirect != "" {
+				return nil, fmt.Errorf("%s: redirect target %s is redirected too", e.ID, e.Redirect)
 			}
 		}
 	}

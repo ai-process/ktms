@@ -48,6 +48,7 @@ func TestParseRejects(t *testing.T) {
 		"no date":         "models: []",
 		"bad status":      "verified: 2026-12-18\nsources: {x: y}\nmodels: [{vendor: x, id: a, status: gone}]",
 		"dangling":        "verified: 2026-12-18\nsources: {x: y}\nmodels: [{vendor: x, id: a, status: redirected, redirect: b}]",
+		"redirect loop":   "verified: 2026-12-18\nsources: {x: y}\nmodels: [{vendor: x, id: a, status: redirected, redirect: b}, {vendor: x, id: b, status: redirected, redirect: a}]",
 		"duplicate alias": "verified: 2026-12-18\nsources: {x: y}\nmodels: [{vendor: x, id: a}, {vendor: x, id: b, aliases: [a]}]",
 		"unordered":       "verified: 2026-12-18\nsources: {x: y}\nmodels: [{vendor: x, id: a, prices: [{in: 1}, {from: 2027-02-01, in: 2}, {from: 2027-01-01, in: 3}]}]",
 	} {
@@ -70,12 +71,12 @@ models:
   - {vendor: acme, id: old, aliases: [old-2025], successor: new, prices: [{in: 3, out: 12}]}
   - {vendor: acme, id: dying, status: deprecated, shutdown: 2027-01-14, replacement: new, prices: [{in: 0.5, out: 2}]}
   - {vendor: acme, id: far, status: deprecated, shutdown: 2028-05-14, replacement: new}
-  - {vendor: acme, id: gone, status: retired, shutdown: 2026-12-11, replacement: new}
+  - {vendor: acme, id: gone, aliases: [gone-2025, gone-2024], status: retired, shutdown: 2026-12-11, replacement: new}
   - {vendor: acme, id: moved, status: redirected, since: 2026-12-01, redirect: new}
 `
 
 func model(id string, in, out float64) *proxydb.Model {
-	return &proxydb.Model{ID: id, Vendor: "acme", PriceInPerMtok: in, PriceOutPerMtok: out}
+	return &proxydb.Model{ID: id, Vendor: "acme", PriceInPerMtok: in, PriceOutPerMtok: out, Enabled: true}
 }
 
 func TestCheck(t *testing.T) {
@@ -84,7 +85,9 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := []*proxydb.Model{
-		{ID: "new", Vendor: "acme", PriceInPerMtok: 1, PriceOutPerMtok: 4, PriceCacheReadPerMtok: 0.1},
+		{ID: "new", Vendor: "acme", PriceInPerMtok: 1, PriceOutPerMtok: 4, PriceCacheReadPerMtok: 0.1, Enabled: true},
+		{ID: "gone-2025", Vendor: "acme", PriceInPerMtok: 1},
+		{ID: "gone-2024", Vendor: "acme", PriceInPerMtok: 1, Endpoint: "https://gateway.test/v1", Enabled: true},
 		model("rising", 1, 4),
 		model("old-2025", 3, 12),
 		model("dying", 0.5, 2),
@@ -112,7 +115,7 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", id, got[id], kinds)
 		}
 	}
-	for _, id := range []string{"new", "local-thing"} {
+	for _, id := range []string{"new", "local-thing", "gone-2025", "gone-2024"} {
 		if len(got[id]) > 0 {
 			t.Errorf("%s: unexpected findings %v", id, got[id])
 		}
@@ -143,7 +146,7 @@ models: [{vendor: anthropic, id: m, prices: [{in: 2, out: 10, cache_read: 0.2, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &proxydb.Model{ID: "m", Vendor: "anthropic", PriceInPerMtok: 2, PriceOutPerMtok: 10}
+	m := &proxydb.Model{ID: "m", Vendor: "anthropic", PriceInPerMtok: 2, PriceOutPerMtok: 10, Enabled: true}
 	if fs := c.Check([]*proxydb.Model{m}, day("2026-12-18"), 0); len(fs) != 0 {
 		t.Fatalf("defaults flagged: %+v", fs)
 	}
@@ -189,5 +192,42 @@ func TestWatcherAppliesPrices(t *testing.T) {
 	}
 	if v := testutil.ToFloat64(observability.ModelPriceMismatch.WithLabelValues("moved")); v != 1 {
 		t.Errorf("mismatch gauge without apply = %v", v)
+	}
+}
+
+func TestWatcherNextChangeAndStaleSeries(t *testing.T) {
+	c, err := Parse([]byte(testDoc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Gauges are global; drop what other tests exported.
+	observability.ModelLifecycle.Reset()
+	observability.ModelShutdownTimestamp.Reset()
+	observability.ModelPriceMismatch.Reset()
+	stored := []*proxydb.Model{model("rising", 1, 4), model("dying", 0.5, 2)}
+	w := &Watcher{
+		Catalog: c, Horizon: 24 * time.Hour,
+		Load: func(context.Context) ([]*proxydb.Model, error) { return stored, nil },
+		Now:  func() time.Time { return day("2026-12-18") },
+	}
+	next, err := w.runOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !next.Equal(day("2027-01-01")) {
+		t.Errorf("next change = %v, want the price change on 2027-01-01", next)
+	}
+	if testutil.CollectAndCount(observability.ModelShutdownTimestamp) != 1 {
+		t.Fatalf("shutdown series = %d, want 1", testutil.CollectAndCount(observability.ModelShutdownTimestamp))
+	}
+	stored = []*proxydb.Model{model("rising", 1, 4)}
+	if _, err := w.runOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := testutil.CollectAndCount(observability.ModelShutdownTimestamp); n != 0 {
+		t.Errorf("shutdown series after the model went = %d, want 0", n)
+	}
+	if n := testutil.CollectAndCount(observability.ModelLifecycle); n != 1 {
+		t.Errorf("lifecycle series = %d, want 1", n)
 	}
 }

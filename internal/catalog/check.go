@@ -59,10 +59,7 @@ var severityRank = map[Severity]int{SeverityError: 0, SeverityWarning: 1, Severi
 // price changes closer than horizon are reported ahead of time.
 func (c *Catalog) Check(models []*proxydb.Model, now time.Time, horizon time.Duration) []Finding {
 	var out []Finding
-	for _, m := range models {
-		if !c.Covers(m.Vendor) {
-			continue
-		}
+	for _, m := range Checked(c, models) {
 		e, ok := c.Lookup(m.Vendor, m.ID)
 		if !ok {
 			out = append(out, Finding{Model: m.ID, Vendor: m.Vendor, Kind: KindUnknown, Severity: SeverityInfo,
@@ -77,6 +74,18 @@ func (c *Catalog) Check(models []*proxydb.Model, now time.Time, horizon time.Dur
 		}
 		return out[i].Model < out[j].Model
 	})
+	return out
+}
+
+// Checked keeps the enabled models the vendor serves itself: a model behind
+// its own endpoint (a gateway, a proxy) has that service's prices and schedule.
+func Checked(c *Catalog, models []*proxydb.Model) []*proxydb.Model {
+	var out []*proxydb.Model
+	for _, m := range models {
+		if m.Enabled && m.Endpoint == "" && c.Covers(m.Vendor) {
+			out = append(out, m)
+		}
+	}
 	return out
 }
 

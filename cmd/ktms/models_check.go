@@ -84,6 +84,8 @@ func modelsForCheck(ms []*pb.ModelSpec) []*proxydb.Model {
 		out[i] = &proxydb.Model{
 			ID:                     m.GetId(),
 			Vendor:                 m.GetVendor(),
+			Endpoint:               m.GetEndpoint(),
+			Enabled:                m.GetEnabled(),
 			PriceInPerMtok:         m.GetPriceInPerMtok(),
 			PriceOutPerMtok:        m.GetPriceOutPerMtok(),
 			PriceInBatchPerMtok:    m.GetPriceInBatchPerMtok(),

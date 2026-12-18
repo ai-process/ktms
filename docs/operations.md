@@ -58,8 +58,12 @@ configured models against it at startup and every `MODEL_CHECK_INTERVAL` (a day)
   fields the vendor states. Leave it off when you keep prices in a file applied with
   `ktms config apply`, or have negotiated prices: the file would set the old prices back.
 - Prices by prompt length (OpenAI over 272K tokens, Claude Haiku 5.5 over 100K) are not modelled.
-- Models served through Azure, Bedrock, Vertex AI or a local node are not checked: those platforms
-  keep their own schedules.
+- Not checked: disabled models, models with their own `endpoint` (a gateway or proxy with its own
+  prices), and models served through Azure, Bedrock, Vertex AI or a local node, which keep their own
+  schedules.
+- The check runs again a minute past midnight UTC on the day a price change or a shutdown takes
+  effect. During a rolling upgrade, two versions with different catalogs may each write their
+  prices until the old replicas are gone.
 
 ## Backups and the encryption keyring
 
@@ -174,7 +178,7 @@ groups:
       - alert: KTMSModelRetiredOrRedirected
         expr: max by (model, status) (ktms_model_lifecycle{status=~"retired|redirected"}) == 1
       - alert: KTMSModelShutdownSoon
-        expr: min by (model) (ktms_model_shutdown_timestamp_seconds) - time() < 30 * 86400
+        expr: 0 < min by (model) (ktms_model_shutdown_timestamp_seconds) - time() < 30 * 86400
       - alert: KTMSDown
         expr: up{job="ktms"} == 0
         for: 2m

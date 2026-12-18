@@ -13,8 +13,9 @@ import (
 	"github.com/ai-process/ktms/internal/proxydb"
 )
 
-// startModelCheck runs the catalog check in the background. Every replica
-// runs it; price updates are idempotent, so two replicas applying is harmless.
+// startModelCheck runs the catalog check in the background on every replica.
+// Replicas of one version write the same prices; during a rolling upgrade the
+// two catalogs may each write theirs until the old replicas are gone.
 func startModelCheck(ctx context.Context, cfg *config.Config, db *proxydb.DB, refresh func()) {
 	if cfg.ModelCheckInterval <= 0 {
 		return
