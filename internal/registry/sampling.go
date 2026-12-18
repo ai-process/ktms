@@ -20,8 +20,9 @@ const CapabilitySampling = "sampling"
 var (
 	// OpenAI reasoning models reject temperature, top_p and stop; whether they
 	// take seed is unconfirmed, so it is dropped too. gpt-5-chat takes all four.
-	// Every GPT from 5 on reasons: gpt-6-luna and gpt-6.3-astra reject stop.
-	openAIReasoning = regexp.MustCompile(`(^|[/_-])(o\d|gpt-([5-9]|\d{2,})([-.]|$)|codex-mini|computer-use)`)
+	// Every GPT from 5 to 9 reasons. One digit only: Azure drops the dot, and
+	// gpt-35-turbo or gpt-41-mini are not reasoning models.
+	openAIReasoning = regexp.MustCompile(`(^|[/_-])(o\d|gpt-[5-9]|codex-mini|computer-use)`)
 	// Claude up to 4.6 takes temperature and top_p on the 2023-06-01 API; 4.7
 	// and later accept only the defaults, so unknown ids get none.
 	claudeWithSampling = regexp.MustCompile(`claude-(3([-.@:]|$)|(opus|sonnet|haiku)-4([-.][0-6])?(-\d{8}|-v\d|-latest|[@:]|$))`)
