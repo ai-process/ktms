@@ -7,6 +7,8 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-18
+
 ### Fixed
 - `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
   text. These models read their input as a verbatim transcript, so the instruction Keystone puts
@@ -423,7 +425,8 @@ Backport on the 0.12 line.
 Releases before 0.10.0 are described on the
 [GitHub releases page](https://github.com/ai-process/ktms/releases).
 
-[Unreleased]: https://github.com/ai-process/ktms/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ai-process/ktms/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/ai-process/ktms/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/ai-process/ktms/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/ai-process/ktms/compare/v1.3.6...v1.4.0
 [1.3.6]: https://github.com/ai-process/ktms/compare/v1.3.5...v1.3.6
