@@ -7,6 +7,15 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- A model the vendor shut down moves the call to the next model of the chain: OpenAI's
+  `404 model_not_found`, Anthropic's `not_found_error` about the model, Gemini's `NOT_FOUND` for
+  `models/...`, Groq's `model_decommissioned` and Azure's `DeploymentNotFound`. OpenAI's
+  `403 model_not_found`, a project without access, stays `auth`. Before, its `404` ended the chain, so a retired model at the head of a rule broke the
+  rule (OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 2027-01-14). The switch is logged and counted in
+  `ktms_fallbacks_total{reason="model_not_found"}`; a chain of such models ends with `vendor_error`.
+  Other `404`s still end the chain.
+
 ## [1.11.0] - 2026-12-04
 
 ### Changed
