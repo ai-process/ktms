@@ -134,3 +134,47 @@ func TestCompetenciesAndNeedsRoundTrip(t *testing.T) {
 	}
 	t.Fatalf("rule %s: needs not loaded", rule.Name)
 }
+
+// SetModelPrices changes only the columns it is given and leaves the rest of
+// the model as an admin last wrote it.
+func TestSetModelPrices(t *testing.T) {
+	d := setupTestDB(t)
+	ctx := context.Background()
+	m := &Model{
+		ID: "prices-" + uuid.NewString()[:8], Vendor: "google", Efforts: []string{"low"}, RPM: 77,
+		PriceInPerMtok: 0.3, PriceOutPerMtok: 2.5, PriceInBatchPerMtok: 0.15, Enabled: true,
+	}
+	if _, err := d.Mutate(ctx, func(tx pgx.Tx) error { return UpsertModel(ctx, tx, m) }, nil); err != nil {
+		t.Fatal(err)
+	}
+	in, cache := 1.5, 0.075
+	var found bool
+	if _, err := d.Mutate(ctx, func(tx pgx.Tx) error {
+		var err error
+		found, err = SetModelPrices(ctx, tx, m.ID, ModelPrices{In: &in, CacheRead: &cache})
+		return err
+	}, nil); err != nil || !found {
+		t.Fatalf("SetModelPrices: found=%v err=%v", found, err)
+	}
+	models, err := d.LoadModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range models {
+		if got.ID != m.ID {
+			continue
+		}
+		if got.PriceInPerMtok != 1.5 || got.PriceCacheReadPerMtok != 0.075 || got.PriceOutPerMtok != 2.5 ||
+			got.PriceInBatchPerMtok != 0.15 || got.RPM != 77 {
+			t.Fatalf("after update: %+v", got)
+		}
+		if _, err := d.Mutate(ctx, func(tx pgx.Tx) error {
+			found, err = SetModelPrices(ctx, tx, "missing-"+m.ID, ModelPrices{In: &in})
+			return err
+		}, nil); err != nil || found {
+			t.Fatalf("missing model: found=%v err=%v", found, err)
+		}
+		return
+	}
+	t.Fatalf("model %s not loaded", m.ID)
+}
