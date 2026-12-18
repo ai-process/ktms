@@ -69,6 +69,7 @@ func (s *ProxyServer) SynthesizeSpeech(ctx context.Context, req *pb.SynthesizeSp
 		UpstreamTimeout: s.upstreamTimeout,
 		Cooldown:        plan.cooldown,
 		Adapter:         plan.adapter,
+		Shadow:          s.speechShadow(plan, speechText, req.GetLanguage(), func() *llm.SpeechResult { return out }),
 		Call: func(callCtx context.Context, m *proxydb.Model, adapter llm.ClientAdapter) (llm.TokensUsage, error) {
 			synth, ok := adapter.(llm.SpeechSynthesizer)
 			if !ok {
@@ -187,6 +188,10 @@ type mediaPlan struct {
 	meta     map[string]string
 	adapter  func(m *proxydb.Model) (llm.ClientAdapter, error)
 	cooldown router.Cooldown
+	// The rule's mirror: a model that passes the same filters, or nil.
+	shadowModel      *proxydb.Model
+	shadowPercentage float64
+	shadowEval       bool
 }
 
 func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, override, modality string, capabilities ...string) (*mediaPlan, error) {
@@ -206,6 +211,7 @@ func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, ov
 
 	var chain []string
 	var ruleName string
+	var matched *proxydb.Rule
 	if override != "" {
 		if !id.CanAccessModel(override) {
 			return nil, status.Errorf(codes.PermissionDenied, "model %q not allowed for %s", override, id.DeniedBy(override))
@@ -222,6 +228,7 @@ func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, ov
 			return nil, status.Errorf(codes.FailedPrecondition,
 				"no_capable_model: no %s rule configured", modality)
 		}
+		matched = rule
 		canaryKey := router.CanaryKey(routing)
 		chain = router.ResolveChain(rule, canaryKey)
 		ruleName = rule.Name
@@ -250,7 +257,7 @@ func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, ov
 		meta["rule"] = ruleName
 	}
 
-	return &mediaPlan{
+	plan := &mediaPlan{
 		identity: id,
 		chain:    models,
 		ruleName: ruleName,
@@ -258,5 +265,31 @@ func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, ov
 		meta:     meta,
 		adapter:  func(m *proxydb.Model) (llm.ClientAdapter, error) { return snap.Adapter(id.KeyID, m) },
 		cooldown: s.cooldownFor(snap, id),
-	}, nil
+	}
+	if matched != nil && matched.ShadowModel != "" && matched.ShadowPercentage > 0 {
+		plan.shadowModel = mediaShadowModel(ctx, snap, id, matched.ShadowModel, modality, capabilities, restricted)
+		plan.shadowPercentage, plan.shadowEval = matched.ShadowPercentage, matched.ShadowEval
+	}
+	return plan, nil
+}
+
+// mediaShadowModel is the rule's shadow model if the call could use it as a
+// chain model: capable, allowed for the key and team, on a node when restricted.
+func mediaShadowModel(ctx context.Context, snap *registry.Snapshot, id *apikeys.Identity, shadow, modality string, caps []string, restricted bool) *proxydb.Model {
+	if !id.CanAccessModel(shadow) {
+		return nil
+	}
+	models, err := router.FilterChain(snap, []string{shadow}, id.KeyID, mediaEffort, false, caps...)
+	if err != nil || len(models) == 0 {
+		return nil
+	}
+	if models, err = teamModels(ctx, id, models); err != nil || len(models) == 0 {
+		return nil
+	}
+	if restricted {
+		if models, err = nodeModels(models, modality); err != nil || len(models) == 0 {
+			return nil
+		}
+	}
+	return models[0]
 }

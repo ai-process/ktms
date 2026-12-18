@@ -7,6 +7,14 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Shadow traffic for speech: `shadow_model` and `shadow_percentage` on a `tts` rule mirror
+  `SynthesizeSpeech` to another TTS model after the primary answered. Each mirror is checked: a
+  clip more than twice or less than half the primary's length is `duration_mismatch`, and with
+  `shadow_eval` the clip is transcribed by a `modality: transcribe` rule's chain and compared with
+  the text (`extra_speech`, `missing_speech`). Results are in `ktms_shadow_speech_checks_total`,
+  `ktms_shadow_speech_duration_ratio` and `ktms_shadow_speech_transcript_drift`.
+
 ## [1.5.2] - 2026-12-18
 
 ### Fixed
