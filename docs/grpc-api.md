@@ -108,7 +108,7 @@ and `ignored_parameters`: the sampling fields the resolved model did not get.
 
 | Vendor | Takes |
 | --- | --- |
-| `openai`, `azure` | All four, up to 4 `stop` sequences. Reasoning models (an id starting with `o<digit>`, `gpt-5`, `codex-mini` or `computer-use`, as a whole or after a `/`, `-` or `_`, except `gpt-5-chat`) take none: they reject `temperature`, `top_p` and `stop`, and `seed` is not confirmed for them. |
+| `openai`, `azure` | All four, up to 4 `stop` sequences. Reasoning models (an id starting with `o<digit>`, `gpt-5` to `gpt-9` (`gpt-6-luna`, `gpt-6.2-sol`), `codex-mini` or `computer-use`, as a whole or after a `/`, `-` or `_`, except `gpt-5-chat`) take none: they reject `temperature`, `top_p` and `stop`, and `seed` is not confirmed for them. |
 | `groq` | All four, up to 4 `stop` sequences. |
 | `google` | All four, up to 5 `stop` sequences. |
 | `ollama`, `local` | All four. |
@@ -309,7 +309,7 @@ state, in parallel.
 - Image URLs must be `https` and are forwarded, not fetched. Guardrails inspect text parts only.
 - Limits: 32 parts, 16 MiB of media, 16384 embedding dimensions.
 - Judge vendors: [TypeSafe](https://typesafe.ai) (`jev-latest`, billing input only) and
-  [OpenAI](https://openai.com) (`gpt-4o-mini`, billing input and output tokens). Both write no text
+  [OpenAI](https://openai.com) (`gpt-6-luna`, billing input and output tokens). Both write no text
   and declare the `judge` capability.
 
 ## Translation

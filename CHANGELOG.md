@@ -8,7 +8,7 @@ All notable changes to KTMS are listed here. The format follows
 ## [Unreleased]
 
 ### Fixed
-- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and later GPTs get no
+- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and other `gpt-5` to `gpt-9` ids get no
   `temperature`, `top_p`, `stop` or `seed`, as other OpenAI reasoning models. Before, the proxy sent them,
   and OpenAI refused the call. A deployment that runs one with reasoning off declares `sampling`.
 
