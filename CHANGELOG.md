@@ -7,6 +7,18 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
+  text. These models read their input as a verbatim transcript, so the instruction Keystone puts
+  before the text for older Gemini TTS models was read aloud too; 3.8 and later get the text alone
+  and detect its language themselves, so `language` steers only older models. Their WAV reply is
+  unwrapped before it is encoded to OGG/Opus instead of the header being encoded as samples.
+
+### Security
+- Go 1.27.5 and `golang.org/x/net` v0.64.0: fixes GO-2026-7052, GO-2026-7051, GO-2026-7049,
+  GO-2026-7039, GO-2026-7038, GO-2026-7037 and GO-2026-6859 in `net/http`, HTTP/2,
+  `mime/multipart` and `encoding/json`.
+
 ## [1.5.0] - 2026-11-03
 
 ### Added
