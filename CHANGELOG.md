@@ -7,6 +7,13 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
+  text. These models read their input as a verbatim transcript, so the instruction Keystone puts
+  before the text for older Gemini TTS models was read aloud too; 3.8 and later get the text alone
+  and detect its language themselves, so `language` steers only older models. Their WAV reply is
+  unwrapped before it is encoded to OGG/Opus instead of the header being encoded as samples.
+
 ## [1.5.0] - 2026-11-03
 
 ### Added
