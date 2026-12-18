@@ -902,6 +902,70 @@ type MediaRequest struct {
 	Call func(ctx context.Context, m *proxydb.Model, adapter llm.ClientAdapter) (llm.TokensUsage, error)
 	// Adapter resolves the vendor adapter for a chain model.
 	Adapter func(m *proxydb.Model) (llm.ClientAdapter, error)
+	// Shadow mirrors a call that succeeded to another model; nil disables it.
+	Shadow *MediaShadow
+}
+
+// MediaShadow mirrors Percentage of a media call's successes to Model in the
+// background. Call runs after primary answered, so it can compare with it.
+type MediaShadow struct {
+	Model      *proxydb.Model
+	Percentage float64
+	Call       func(ctx context.Context, primary, m *proxydb.Model, adapter llm.ClientAdapter) error
+}
+
+// dispatchShadow runs the mirror as the text path does: never on the caller's
+// latency, budgets or circuit breakers, within the shared shadow capacity.
+func (r *MediaRequest) dispatchShadow(ctx context.Context, th Throttle, primary *proxydb.Model) {
+	sh := r.Shadow
+	if sh == nil || sh.Model == nil || sh.Call == nil || sh.Model.ID == primary.ID ||
+		sh.Percentage <= 0 || !samplePercentage(sh.Percentage) {
+		return
+	}
+	m := sh.Model
+	count := func(status string) {
+		observability.ShadowRequestsTotal.WithLabelValues(m.Vendor, m.ID, status).Inc()
+	}
+	select {
+	case shadowSem <- struct{}{}:
+	default:
+		count("dropped")
+		log.Warn().Str("shadow_model", m.ID).Msg("shadow capacity exceeded, dropping mirror request")
+		return
+	}
+	cb, cooldown, adapterFn, keyName, userID := r.CircuitBreaker, r.Cooldown, r.Adapter, r.KeyName, r.UserID
+
+	go func() {
+		defer func() { <-shadowSem }()
+		defer panicsafe.Guard("router: media shadow dispatch")
+
+		shadowCtx, cancel := context.WithTimeout(llm.WithShadowTraffic(context.WithoutCancel(ctx)), defaultShadowTimeout)
+		defer cancel()
+		if cb != nil && !cb.IsClosed(m.Vendor, m.ID) {
+			count("circuit_open")
+			return
+		}
+		if _, paused := coolingDown(cooldown, m); paused {
+			count("cooldown")
+			return
+		}
+		if th != nil && !th.AllowRPM(shadowCtx, keyName, userID, m) {
+			count("throttled")
+			return
+		}
+		adapter, err := adapterFn(m)
+		if err != nil {
+			count("error")
+			log.Warn().Err(err).Str("shadow_model", m.ID).Msg("shadow adapter creation failed")
+			return
+		}
+		if err := sh.Call(shadowCtx, primary, m, adapter); err != nil {
+			count("error")
+			log.Warn().Err(err).Str("shadow_model", m.ID).Str("vendor", m.Vendor).Msg("shadow execution failed")
+			return
+		}
+		count("success")
+	}()
 }
 
 // ExecuteMedia walks the chain for a non-text call. A retryable failure — which
@@ -1000,6 +1064,7 @@ func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Mo
 		err = pauseOnRetryAfter(r.Cooldown, m, err)
 		paused.note(err)
 		if err == nil {
+			r.dispatchShadow(ctx, th, m)
 			return m, nil
 		}
 		if llm.ShouldSkipToNextModel(err) {

@@ -64,6 +64,7 @@ func (s *ProxyServer) SynthesizeSpeech(ctx context.Context, req *pb.SynthesizeSp
 		UpstreamTimeout: s.upstreamTimeout,
 		Cooldown:        plan.cooldown,
 		Adapter:         plan.adapter,
+		Shadow:          s.speechShadow(plan, speechText, req.GetLanguage(), func() *llm.SpeechResult { return out }),
 		Call: func(callCtx context.Context, m *proxydb.Model, adapter llm.ClientAdapter) (llm.TokensUsage, error) {
 			synth, ok := adapter.(llm.SpeechSynthesizer)
 			if !ok {
@@ -182,6 +183,10 @@ type mediaPlan struct {
 	meta     map[string]string
 	adapter  func(m *proxydb.Model) (llm.ClientAdapter, error)
 	cooldown router.Cooldown
+	// The rule's mirror: a model that passes the same filters, or nil.
+	shadowModel      *proxydb.Model
+	shadowPercentage float64
+	shadowEval       bool
 }
 
 func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, override, modality string, capabilities ...string) (*mediaPlan, error) {
@@ -259,6 +264,8 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 	var ruleName string
 	var generalRule bool // the rule asks a general level: its chain is filtered as it matched
 	var models []*proxydb.Model
+	var matched *proxydb.Rule
+	var chainNeeds map[string]string
 	selected := false
 	if q.override != "" {
 		chain = []string{q.override}
@@ -277,6 +284,7 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 		rule := router.MatchModality(snap, needs, ModalityAttribute, q.modality, routing)
 		switch {
 		case rule != nil:
+			matched = rule
 			canaryKey := router.CanaryKey(routing)
 			chain = router.ResolveChain(rule, canaryKey)
 			ruleName = rule.Name
@@ -301,7 +309,7 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 			return nil, err
 		}
 	} else {
-		chainNeeds := needs
+		chainNeeds = needs
 		if generalRule {
 			chainNeeds = router.ModalityNeeds(needs)
 		}
@@ -336,7 +344,7 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 		meta["needs"] = registry.FormatNeeds(needs)
 	}
 
-	return &mediaPlan{
+	plan := &mediaPlan{
 		identity: id,
 		chain:    models,
 		ruleName: ruleName,
@@ -344,5 +352,31 @@ func (s *ProxyServer) planMediaFor(ctx context.Context, id *apikeys.Identity, q 
 		meta:     meta,
 		adapter:  func(m *proxydb.Model) (llm.ClientAdapter, error) { return snap.Adapter(id.KeyID, m) },
 		cooldown: s.cooldownFor(snap, id),
-	}, nil
+	}
+	if matched != nil && matched.ShadowModel != "" && matched.ShadowPercentage > 0 {
+		plan.shadowModel = mediaShadowModel(ctx, snap, id, matched.ShadowModel, chainNeeds, q, restricted)
+		plan.shadowPercentage, plan.shadowEval = matched.ShadowPercentage, matched.ShadowEval
+	}
+	return plan, nil
+}
+
+// mediaShadowModel is the rule's shadow model if the call could use it as a
+// chain model: capable, allowed for the key and team, on a node when restricted.
+func mediaShadowModel(ctx context.Context, snap *registry.Snapshot, id *apikeys.Identity, shadow string, needs map[string]string, q mediaQuery, restricted bool) *proxydb.Model {
+	if !id.CanAccessModel(shadow) {
+		return nil
+	}
+	models, err := router.FilterChain(snap, []string{shadow}, id.KeyID, needs, false, q.caps...)
+	if err != nil || len(models) == 0 {
+		return nil
+	}
+	if models, err = teamModels(ctx, id, models); err != nil || len(models) == 0 {
+		return nil
+	}
+	if restricted {
+		if models, err = nodeModels(models, q.modality); err != nil || len(models) == 0 {
+			return nil
+		}
+	}
+	return models[0]
 }
