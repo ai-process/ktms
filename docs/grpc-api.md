@@ -108,7 +108,7 @@ and `ignored_parameters`: the sampling fields the resolved model did not get.
 
 | Vendor | Takes |
 | --- | --- |
-| `openai`, `azure` | All four, up to 4 `stop` sequences. Reasoning models (an id starting with `o<digit>`, `gpt-5`, `codex-mini` or `computer-use`, as a whole or after a `/`, `-` or `_`, except `gpt-5-chat`) take none: they reject `temperature`, `top_p` and `stop`, and `seed` is not confirmed for them. |
+| `openai`, `azure` | All four, up to 4 `stop` sequences. Reasoning models (an id starting with `o<digit>`, `gpt-5` to `gpt-9` (`gpt-6-luna`, `gpt-6.2-sol`), `codex-mini` or `computer-use`, as a whole or after a `/`, `-` or `_`, except `gpt-5-chat`) take none: they reject `temperature`, `top_p` and `stop`, and `seed` is not confirmed for them. |
 | `groq` | All four, up to 4 `stop` sequences. |
 | `google` | All four, up to 5 `stop` sequences. |
 | `ollama`, `local` | All four. |
@@ -348,7 +348,7 @@ models:
     efforts: [EFFORT_LOW]
     capabilities: [translate]
     languages: {source: ["*"], target: ["*"]}
-  - id: gemini-2.5-flash
+  - id: gemini-3.5-flash-lite
     vendor: google
     efforts: [EFFORT_LOW, EFFORT_MEDIUM]
     capabilities: [translate]
@@ -359,11 +359,11 @@ rules:
   - name: translate             # local MT first, then the local LLM, then the cloud
     priority: 170
     attributes: {modality: translate}
-    use: [opus-mt-de, gemma4:26b, gemini-2.5-flash]
+    use: [opus-mt-de, gemma4:26b, gemini-3.5-flash-lite]
   - name: translate-gemma       # a pipeline that asks for Gemma by an attribute
     priority: 171
     attributes: {modality: translate, engine: gemma}
-    use: [gemma4:26b, gemini-2.5-flash]
+    use: [gemma4:26b, gemini-3.5-flash-lite]
 ```
 
 - **A chat model** translates through a prompt Keystone writes: the texts go as JSON data, the reply

@@ -3,31 +3,32 @@
 # the environment: export TEST_OPENAI_KEY before applying.
 api_version: ktms.ai-process.dev/v1alpha1
 models:
-  - id: gpt-4o-mini
+  - id: gpt-6-luna
     vendor: openai
     efforts: [EFFORT_LOW, EFFORT_MEDIUM, EFFORT_HIGH]
-    price_in_per_mtok: 0.15
-    price_out_per_mtok: 0.6
-    price_cache_read_per_mtok: 0.075
-  - id: gpt-4o
+    price_in_per_mtok: 0.1
+    price_out_per_mtok: 0.5
+    price_cache_read_per_mtok: 0.01
+  - id: gpt-6.2-sol
     vendor: openai
     efforts: [EFFORT_MEDIUM, EFFORT_HIGH]
-    price_in_per_mtok: 2.5
+    price_in_per_mtok: 2
     price_out_per_mtok: 10
+    price_cache_read_per_mtok: 0.1
 rules:
   - name: high
     priority: 20
     effort: EFFORT_HIGH
-    use: [gpt-4o, gpt-4o-mini]
+    use: [gpt-6.2-sol, gpt-6-luna]
   - name: default
     priority: 1
-    use: [gpt-4o-mini]
+    use: [gpt-6-luna]
 organizations:
   - name: acme
     teams:
       - name: search
         monthly_budget_usd: 100
-        allowed_models: [gpt-4o-mini]
+        allowed_models: [gpt-6-luna]
         allowed_mcp: [github]
 api_keys:
   - name: billing
@@ -53,7 +54,7 @@ spend_limits:
     limit_usd: 5
 user_rate_limits:
   - user_id: "*"
-    model_id: gpt-4o
+    model_id: gpt-6.2-sol
     rpm: 30
 mcp_servers:
   - name: github

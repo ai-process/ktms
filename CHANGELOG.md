@@ -7,6 +7,21 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and other `gpt-5` to `gpt-9` ids get no
+  `temperature`, `top_p`, `stop` or `seed`, as other OpenAI reasoning models. Before, the proxy sent them,
+  and OpenAI refused the call. A deployment that runs one with reasoning off declares `sampling`.
+
+### Changed
+- The models a new Keystone seeds follow the vendors' current lineups and prices of December 2026.
+  OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 2027-01-14, and Google sends `gemini-2.5-flash` and
+  `gemini-2.5-pro` to other models since 2026-12-01, billed at their prices. The seed is now
+  `gpt-6-luna`, `gpt-6.2-sol`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `claude-haiku-5-5` and
+  `claude-sonnet-5-5`, with `text-embedding-3-small` and `gemini-embedding-2`. The strong model of each
+  vendor serves medium and high. A Keystone seeded already keeps its models and rules: change them with
+  `ktms config` or the console.
+- The example config and the docs use the current models.
+
 ## [1.11.0] - 2026-12-04
 
 ### Changed

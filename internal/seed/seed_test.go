@@ -43,7 +43,7 @@ func TestEmbeddingModelsExcludedFromGenerationRules(t *testing.T) {
 
 	for _, r := range rules {
 		for _, modelID := range r.Use {
-			if modelID == "text-embedding-3-small" || modelID == "gemini-embedding-001" {
+			if modelID == "text-embedding-3-small" || modelID == "gemini-embedding-2" {
 				t.Errorf("rule %s unexpectedly includes embedding model %s", r.Name, modelID)
 			}
 		}
@@ -60,8 +60,8 @@ func TestDefaultRulesChainOrder(t *testing.T) {
 			if len(r.Use) == 0 {
 				t.Fatal("expected non-empty low chain")
 			}
-			if r.Use[0] != "gpt-4o-mini" {
-				t.Errorf("expected gpt-4o-mini to be first in low chain, got %s", r.Use[0])
+			if r.Use[0] != "gpt-6-luna" {
+				t.Errorf("expected gpt-6-luna to be first in low chain, got %s", r.Use[0])
 			}
 		}
 	}
@@ -73,8 +73,8 @@ func TestDefaultRulesChainOrder(t *testing.T) {
 			if len(r.Use) == 0 {
 				t.Fatal("expected non-empty low chain")
 			}
-			if r.Use[0] != "gemini-2.5-flash" {
-				t.Errorf("expected gemini-2.5-flash to be first in low chain, got %s", r.Use[0])
+			if r.Use[0] != "gemini-3.5-flash-lite" {
+				t.Errorf("expected gemini-3.5-flash-lite to be first in low chain, got %s", r.Use[0])
 			}
 		}
 	}
@@ -86,9 +86,9 @@ func TestDefaultRulesPutTheModelMadeForTheEffortFirst(t *testing.T) {
 		chains[r.Name] = r.Use
 	}
 	want := map[string][]string{
-		"default-low":    {"gpt-4o-mini"},
-		"default-medium": {"gpt-4o", "gpt-4o-mini"},
-		"default-high":   {"gpt-4o", "gpt-4o-mini"},
+		"default-low":    {"gpt-6-luna"},
+		"default-medium": {"gpt-6.2-sol", "gpt-6-luna"},
+		"default-high":   {"gpt-6.2-sol", "gpt-6-luna"},
 	}
 	for name, w := range want {
 		if got := chains[name]; !slices.Equal(got[:len(w)], w) {
@@ -96,9 +96,9 @@ func TestDefaultRulesPutTheModelMadeForTheEffortFirst(t *testing.T) {
 		}
 	}
 
-	// With every vendor, high tries the high-only models before the rest.
+	// With every vendor, high tries the models made for it before the cheap ones.
 	for _, r := range DefaultRules(DefaultModels(), []string{registry.VendorOpenAI, registry.VendorGoogle, registry.VendorAnthropic}) {
-		if r.Name == "default-high" && !slices.Equal(r.Use[:3], []string{"gemini-2.5-pro", "claude-sonnet-5-5", "gpt-4o"}) {
+		if r.Name == "default-high" && !slices.Equal(r.Use[:3], []string{"gpt-6.2-sol", "gemini-4-hydrogen", "claude-sonnet-5-5"}) {
 			t.Errorf("default-high = %v", r.Use)
 		}
 	}

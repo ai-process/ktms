@@ -126,7 +126,7 @@ func TestAgainstKeystone(t *testing.T) {
 	if out := must(0, "", "config", "plan", "--detailed-exitcode", "-f", "../../schema/example.yaml"); !strings.Contains(out, "No changes") {
 		t.Fatalf("plan after apply: %s", out)
 	}
-	if out := must(0, "", "models", "list"); !strings.Contains(out, "gpt-4o-mini") || !strings.Contains(out, "openai") {
+	if out := must(0, "", "models", "list"); !strings.Contains(out, "gpt-6-luna") || !strings.Contains(out, "openai") {
 		t.Fatalf("models list: %s", out)
 	}
 	if out := must(0, "", "rules", "list"); !strings.Contains(out, "PRIORITY") {
@@ -161,8 +161,8 @@ func TestAgainstKeystone(t *testing.T) {
 		t.Fatalf("vendor-keys list: %s", out)
 	}
 
-	// bot holds an openai key now and its team allows gpt-4o-mini only.
-	if out := must(0, "", "route", "explain", "bot", "--effort", "low"); !strings.Contains(out, "rule: default") || !strings.Contains(out, "tries: gpt-4o-mini") {
+	// bot holds an openai key now and its team allows gpt-6-luna only.
+	if out := must(0, "", "route", "explain", "bot", "--effort", "low"); !strings.Contains(out, "rule: default") || !strings.Contains(out, "tries: gpt-6-luna") {
 		t.Fatalf("route explain:\n%s", out)
 	}
 	if out := must(0, "", "route", "explain", "search-bot", "--effort", "low", "-o", "json"); !strings.Contains(out, `"dropped": "no_vendor_key"`) || !strings.Contains(out, `"error": "FAILED_PRECONDITION: no_vendor_key"`) {
@@ -246,7 +246,7 @@ func TestInitAgainstKeystone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := string(b); !strings.Contains(s, "gpt-4o-mini") || strings.Contains(s, "gemini") || strings.Contains(s, "vendor_keys") || !strings.Contains(s, "name: my-app") {
+	if s := string(b); !strings.Contains(s, "gpt-6-luna") || strings.Contains(s, "gemini") || strings.Contains(s, "vendor_keys") || !strings.Contains(s, "name: my-app") {
 		t.Fatalf("written file:\n%s", s)
 	}
 
@@ -265,7 +265,7 @@ func TestInitAgainstKeystone(t *testing.T) {
 	if out := must("vendor-keys", "list"); !strings.Contains(out, crypto.Fingerprint("sk-init")) {
 		t.Fatalf("vendor-keys list: %s", out)
 	}
-	if out := must("route", "explain", "my-app", "--effort", "low"); !strings.Contains(out, "tries: gpt-4o-mini") {
+	if out := must("route", "explain", "my-app", "--effort", "low"); !strings.Contains(out, "tries: gpt-6-luna") {
 		t.Fatalf("route explain:\n%s", out)
 	}
 	if out := must("context", "list"); !strings.Contains(out, "* ") || !strings.Contains(out, "dev.client.key") {

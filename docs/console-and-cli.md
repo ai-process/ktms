@@ -92,7 +92,7 @@ ktms context use prod
 | Look around | `ktms models list; ktms rules list` (`-o json` or `-o yaml` for scripts) |
 | A client key | `ktms keys mint billing --team acme/search --rpm 120` |
 | Its vendor key | `echo "$OPENAI_KEY" \| ktms vendor-keys set billing openai` |
-| Its policy | `ktms keys policy set billing --allowed-models gpt-4o-mini --tpm 200000` |
+| Its policy | `ktms keys policy set billing --allowed-models gpt-6-luna --tpm 200000` |
 | A test call | `ktms chat "Say hi"` (the answer, then rule, model and vendor) |
 | Translate a file | `ktms translate --to de reviews.txt` (one line per translation, see [Translation](grpc-api.md#translation)) |
 | A spend cap | `ktms limits set key billing day 5` (USD per UTC day; `*` sets the default) |
