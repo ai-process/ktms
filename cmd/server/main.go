@@ -234,6 +234,7 @@ func main() {
 		log.Fatal().Err(err).Msg("initial routing config load failed")
 	}
 	loader.Start(rootCtx, cfg.RoutingReload)
+	startModelCheck(rootCtx, cfg, db, loader.Refresh)
 
 	adminSrv := grpcapi.NewAdminServer(db, keyring, loader.Refresh)
 	if rl, ok := limiter.(*throttle.Redis); ok {

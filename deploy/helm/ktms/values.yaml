@@ -160,6 +160,11 @@ config:
   autoMigrate: true
   autoSeed: false
   routingReloadSeconds: 60
+  # Check of the configured models against the built-in vendor catalog; "0" turns it off.
+  modelCheckInterval: "24h"
+  modelShutdownWarnDays: 90
+  # Write vendors' list prices over drifted ones; leave off when prices come from `ktms config apply`.
+  modelPricesAutoApply: false
   # Redis connection address (e.g. "redis-master:6379")
   redisAddr: ""
   redisKeyPrefix: ""

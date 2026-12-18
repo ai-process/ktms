@@ -57,6 +57,14 @@ type Config struct {
 	// RoutingReload is how often replicas poll config_state for changes.
 	RoutingReload time.Duration
 
+	// ModelCheckInterval is how often the configured models are checked
+	// against the built-in vendor catalog; 0 turns the check off.
+	ModelCheckInterval time.Duration
+	// ModelShutdownWarnDays is how far ahead shutdowns and price changes warn.
+	ModelShutdownWarnDays int
+	// ModelPricesAutoApply writes the vendors' list prices over drifted ones.
+	ModelPricesAutoApply bool
+
 	// AutoMigrate applies the embedded migrations at startup. On by default;
 	// a half-migrated schema is a state the queries were not written for.
 	AutoMigrate bool
@@ -193,6 +201,9 @@ func Load() *Config {
 		DBTimeout:              getDurationEnv("DB_TIMEOUT", 3*time.Second),
 		AuthStaleIfError:       getDurationEnv("AUTH_STALE_IF_ERROR", 5*time.Minute),
 		RoutingReload:          time.Duration(getIntEnv("ROUTING_RELOAD_SECONDS", 60)) * time.Second,
+		ModelCheckInterval:     getDurationEnv("MODEL_CHECK_INTERVAL", 24*time.Hour),
+		ModelShutdownWarnDays:  getIntEnv("MODEL_SHUTDOWN_WARN_DAYS", 90),
+		ModelPricesAutoApply:   getBoolEnv("MODEL_PRICES_AUTO_APPLY", false),
 		AutoMigrate:            getBoolEnv("AUTO_MIGRATE", true),
 		MigrateTimeout:         getDurationEnv("MIGRATE_TIMEOUT", 3*time.Minute),
 		AutoSeed:               getBoolEnv("AUTO_SEED", false),

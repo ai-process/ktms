@@ -31,6 +31,35 @@ in metrics, so you alert on it instead of finding out from the bill.
 | Config changes | All replicas pick them up within `ROUTING_RELOAD_SECONDS`; the replica that handled the admin call at once. |
 | Upgrades | Migrations run at startup under a database advisory lock, so rolling deploys are safe. Roll forward with a newer image tag; see [Upgrading](stability.md#upgrading). |
 | Shutdown | On SIGTERM, calls in flight get `SHUTDOWN_TIMEOUT` to finish. |
+| Vendor model changes | `ktms models check`, and the daily check in the logs and metrics; see [Vendor model changes](#vendor-model-changes). |
+
+## Vendor model changes
+
+Vendors shut models down, send one model's id to another and change prices. Each release of
+Keystone carries a catalog of the OpenAI, Gemini API and Anthropic models, with the shutdown dates,
+replacements, redirects and list prices their docs state on the catalog date. Keystone checks the
+configured models against it at startup and every `MODEL_CHECK_INTERVAL` (a day).
+
+| Finding | Severity | What to do |
+| --- | --- | --- |
+| `retired` | error | The vendor shut the model down, and calls to it fail. Replace it in its rules. |
+| `redirected` | warning | The vendor answers with another model, billed at that model's prices. Switch to the target, or at least take its prices. |
+| `shutdown_soon` | warning | The shutdown is within `MODEL_SHUTDOWN_WARN_DAYS` (90). Replace the model before then. |
+| `price_mismatch` | warning | Prices differ from the vendor's list, so spend limits and usage reports are off. |
+| `price_change` | info | The vendor announced new prices within `MODEL_SHUTDOWN_WARN_DAYS`. |
+| `deprecated`, `superseded`, `unknown` | info | A later shutdown, a newer model, or an id the catalog does not list (fine for fine-tuned and custom models). |
+
+- `ktms models check` prints the findings; `--strict` exits non-zero on errors and warnings, for CI.
+  The command checks against the catalog of its own version.
+- The server logs errors and warnings once per check and exports `ktms_model_lifecycle`,
+  `ktms_model_shutdown_timestamp_seconds` and `ktms_model_price_mismatch`.
+- With `MODEL_PRICES_AUTO_APPLY=true` the check writes the vendor's list prices over drifted ones,
+  logs each change and counts it in `ktms_model_prices_applied_total`. It touches only the price
+  fields the vendor states. Leave it off when you keep prices in a file applied with
+  `ktms config apply`, or have negotiated prices: the file would set the old prices back.
+- Prices by prompt length (OpenAI over 272K tokens, Claude Haiku 5.5 over 100K) are not modelled.
+- Models served through Azure, Bedrock, Vertex AI or a local node are not checked: those platforms
+  keep their own schedules.
 
 ## Backups and the encryption keyring
 
@@ -99,6 +128,10 @@ metrics are served next to them.
 | `ktms_circuit_breaker_state` | `vendor`, `model` | `0` closed, `1` open, `2` half-open. |
 | `ktms_circuit_breaker_transitions_total`, `ktms_circuit_breaker_rejections_total` | `vendor`, `model` (+ `from`, `to`) | Breaker flaps and the calls it refused. |
 | `ktms_vendor_cooldowns_total` | `vendor`, `model` | Pauses started from a vendor `Retry-After`. |
+| `ktms_model_lifecycle` | `model`, `vendor`, `status` (`active`, `deprecated`, `redirected`, `retired`) | 1 for each configured model the [catalog](#vendor-model-changes) knows. |
+| `ktms_model_shutdown_timestamp_seconds` | `model` | The vendor's announced shutdown time. |
+| `ktms_model_price_mismatch` | `model` | 1 while the model's prices differ from the vendor's list. |
+| `ktms_model_prices_applied_total` | `model` | Price updates written by `MODEL_PRICES_AUTO_APPLY`. |
 | `ktms_dependency_errors_total` | `dependency` (`redis`, `postgres`, `usage_collector`, `keyring`, `mcp`), `operation` | Failed calls to a dependency; `keyring` is a stored vendor key that no keyring version decrypts. |
 | `ktms_usage_events_dropped_total` | `reason` (`queue_full`, `rejected`, `shutdown`, `closed`) | Usage events that never reached light-tokenmeter. |
 | `ktms_batch_jobs_total`, `ktms_batch_items_total` | `vendor`, `state` | Batch progress. |
@@ -138,6 +171,10 @@ groups:
         expr: sum by (reason) (increase(ktms_usage_events_dropped_total[15m])) > 0
       - alert: KTMSSpendLimitReached
         expr: sum by (reason) (increase(ktms_throttled_total{reason=~"spend_(key|user|team)_.+"}[15m])) > 0
+      - alert: KTMSModelRetiredOrRedirected
+        expr: max by (model, status) (ktms_model_lifecycle{status=~"retired|redirected"}) == 1
+      - alert: KTMSModelShutdownSoon
+        expr: min by (model) (ktms_model_shutdown_timestamp_seconds) - time() < 30 * 86400
       - alert: KTMSDown
         expr: up{job="ktms"} == 0
         for: 2m

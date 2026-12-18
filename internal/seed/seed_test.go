@@ -3,7 +3,9 @@ package seed
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/ai-process/ktms/internal/catalog"
 	"github.com/ai-process/ktms/internal/registry"
 )
 
@@ -101,5 +103,28 @@ func TestDefaultRulesPutTheModelMadeForTheEffortFirst(t *testing.T) {
 		if r.Name == "default-high" && !slices.Equal(r.Use[:3], []string{"gpt-6.2-sol", "gemini-4-hydrogen", "claude-sonnet-5-5"}) {
 			t.Errorf("default-high = %v", r.Use)
 		}
+	}
+}
+
+// The seed carries the vendors' current models at their list prices, and none
+// of them shuts down within 90 days of the catalog date. Announced price
+// changes are left to the check: the seed bills today's prices.
+func TestDefaultModelsMatchCatalog(t *testing.T) {
+	cat := catalog.Default()
+	verified, err := time.Parse(time.DateOnly, cat.Verified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := DefaultModels()
+	for _, m := range models {
+		if _, ok := cat.Lookup(m.Vendor, m.ID); !ok {
+			t.Errorf("%s/%s is not in the model catalog", m.Vendor, m.ID)
+		}
+	}
+	for _, f := range cat.Check(models, verified, 90*24*time.Hour) {
+		if f.Kind == catalog.KindPriceChange {
+			continue
+		}
+		t.Errorf("%s: %s: %s", f.Model, f.Kind, f.Message)
 	}
 }

@@ -113,6 +113,12 @@ spec:
               value: {{ .Values.config.autoSeed | quote }}
             - name: ROUTING_RELOAD_SECONDS
               value: {{ .Values.config.routingReloadSeconds | quote }}
+            - name: MODEL_CHECK_INTERVAL
+              value: {{ .Values.config.modelCheckInterval | quote }}
+            - name: MODEL_SHUTDOWN_WARN_DAYS
+              value: {{ .Values.config.modelShutdownWarnDays | quote }}
+            - name: MODEL_PRICES_AUTO_APPLY
+              value: {{ .Values.config.modelPricesAutoApply | quote }}
             {{- if .Values.config.redisAddr }}
             - name: REDIS_ADDR
               value: {{ .Values.config.redisAddr | quote }}

@@ -14,6 +14,7 @@ models:
     efforts: [EFFORT_MEDIUM, EFFORT_HIGH]
     price_in_per_mtok: 2
     price_out_per_mtok: 10
+    price_cache_read_per_mtok: 0.1
 rules:
   - name: high
     priority: 20
