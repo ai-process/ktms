@@ -14,6 +14,11 @@ All notable changes to KTMS are listed here. The format follows
   and detect its language themselves, so `language` steers only older models. Their WAV reply is
   unwrapped before it is encoded to OGG/Opus instead of the header being encoded as samples.
 
+### Security
+- Go 1.27.5 and `golang.org/x/net` v0.64.0: fixes GO-2026-7052, GO-2026-7051, GO-2026-7049,
+  GO-2026-7039, GO-2026-7038, GO-2026-7037 and GO-2026-6859 in `net/http`, HTTP/2,
+  `mime/multipart` and `encoding/json`.
+
 ## [1.11.0] - 2026-12-04
 
 ### Changed
