@@ -7,6 +7,8 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-20
+
 ### Added
 - A catalog of the OpenAI, Gemini API and Anthropic models ships with each release: shutdown
   dates, replacements, redirects and list prices, with dated price changes, as of 2026-12-18.
@@ -763,7 +765,8 @@ Backport on the 0.12 line.
 Releases before 0.10.0 are described on the
 [GitHub releases page](https://github.com/ai-process/ktms/releases).
 
-[Unreleased]: https://github.com/ai-process/ktms/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/ai-process/ktms/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/ai-process/ktms/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/ai-process/ktms/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/ai-process/ktms/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ai-process/ktms/compare/v1.8.0...v1.9.0
