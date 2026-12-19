@@ -48,13 +48,13 @@ ktms config apply -f ktms.yaml       # asks before applying; --yes for scripts
 # yaml-language-server: $schema=https://raw.githubusercontent.com/ai-process/ktms/main/schema/ktms-config.schema.json
 api_version: ktms.ai-process.dev/v1alpha1
 models:
-  - {id: gpt-4o-mini, vendor: openai, competencies: {general: proficient},
-     price_in_per_mtok: 0.15, price_out_per_mtok: 0.6, price_cache_read_per_mtok: 0.075}
+  - {id: gpt-6-luna, vendor: openai, competencies: {general: proficient},
+     price_in_per_mtok: 0.1, price_out_per_mtok: 0.5, price_cache_read_per_mtok: 0.01}
 rules:
-  - {name: default, priority: 1, use: [gpt-4o-mini]}
+  - {name: default, priority: 1, use: [gpt-6-luna]}
 organizations:
   - name: acme
-    teams: [{name: search, monthly_budget_usd: 100, allowed_models: [gpt-4o-mini]}]
+    teams: [{name: search, monthly_budget_usd: 100, allowed_models: [gpt-6-luna]}]
 api_keys:
   - {name: billing, policy: {rpm_limit: 120, tpm_limit: 200000}}
   - {name: search-bot, organization: acme, team: search}
@@ -63,7 +63,7 @@ vendor_keys:
 spend_limits:
   - {subject_type: key, subject_id: billing, period: day, limit_usd: 5}
 user_rate_limits:
-  - {user_id: "*", model_id: gpt-4o-mini, rpm: 30}
+  - {user_id: "*", model_id: gpt-6-luna, rpm: 30}
 ```
 
 | Section | Holds |
@@ -101,7 +101,7 @@ with the `admin` scope). The Admin API calls are folded under each part.
 ```bash
 ktms keys mint billing-service                       # scope generate; the key is printed once
 ktms keys mint ops --scopes admin:read
-ktms keys policy set billing-service --allowed-models gpt-4o-mini --rpm 120 --tpm 200000
+ktms keys policy set billing-service --allowed-models gpt-6-luna --rpm 120 --tpm 200000
 ktms keys list; ktms keys revoke billing-service
 ```
 
@@ -140,7 +140,7 @@ grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" \
   localhost:9090 ktms.v1.AdminService/MintAPIKey
 
 grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" \
-  -d '{"name":"billing-service","policy":{"allowed_models":["gpt-4o-mini"],"rpm_limit":120,"tpm_limit":200000}}' \
+  -d '{"name":"billing-service","policy":{"allowed_models":["gpt-6-luna"],"rpm_limit":120,"tpm_limit":200000}}' \
   localhost:9090 ktms.v1.AdminService/SetAPIKeyPolicy
 ```
 
@@ -194,14 +194,14 @@ grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" \
 
 ```yaml
 models:
-  - id: gemini-2.5-flash            # referenced by rules and model_override; also sent to the vendor
+  - id: gemini-3.5-flash-lite       # referenced by rules and model_override; also sent to the vendor
     vendor: google
     competencies: {general: proficient, legal: basic}
     capabilities: [google_search]
     rpm: 600
     price_in_per_mtok: 0.30
     price_out_per_mtok: 2.50
-    price_cache_read_per_mtok: 0.075
+    price_cache_read_per_mtok: 0.03
     daily_tokens_per_user: 500000
 ```
 
@@ -273,7 +273,7 @@ DeepSeek's `prompt_cache_hit_tokens`, Gemini's `cachedContentTokenCount`, Bedroc
 Send the model to `UpsertModel`, as JSON with the field names above:
 
 ```bash
-grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" -d '{"model":{"id":"gemini-2.5-flash",
+grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" -d '{"model":{"id":"gemini-3.5-flash-lite",
   "vendor":"google","competencies":{"general":"proficient","legal":"basic"},
   "capabilities":["google_search"],"rpm":600,"price_in_per_mtok":0.30,"price_out_per_mtok":2.50,
   "enabled":true}}' localhost:9090 ktms.v1.AdminService/UpsertModel
@@ -286,9 +286,9 @@ grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" -d '{"model":{"id":"gem
 ```yaml
 rules:
   - {name: legal-review, priority: 30, needs: {legal: proficient}, attributes: {language: es},
-     use: [gemini-2.5-pro, gpt-4o]}
-  - {name: cheap-first, priority: 20, needs: {general: basic}, use: [deepseek-chat, gpt-4o-mini]}
-  - {name: anything-else, priority: 1, use: [gpt-4o-mini]}
+     use: [gemini-4-carbon, gpt-6.2-sol]}
+  - {name: cheap-first, priority: 20, needs: {general: basic}, use: [deepseek-chat, gpt-6-luna]}
+  - {name: anything-else, priority: 1, use: [gpt-6-luna]}
 ```
 
 How a rule is chosen:
@@ -361,11 +361,11 @@ rules:
 ```bash
 grpcurl -plaintext -H "authorization: Bearer $ADMIN_KEY" -d '{"rules":[
   {"name":"legal-review", "priority":30, "needs":{"legal":"proficient"},
-   "attributes":{"language":"es"}, "use":["gemini-2.5-pro","gpt-4o"], "enabled":true},
+   "attributes":{"language":"es"}, "use":["gemini-4-carbon","gpt-6.2-sol"], "enabled":true},
   {"name":"cheap-first",  "priority":20, "needs":{"general":"basic"},
-   "use":["deepseek-chat","gpt-4o-mini"], "enabled":true},
+   "use":["deepseek-chat","gpt-6-luna"], "enabled":true},
   {"name":"anything-else", "priority":1,
-   "use":["gpt-4o-mini"], "enabled":true}
+   "use":["gpt-6-luna"], "enabled":true}
 ]}' localhost:9090 ktms.v1.AdminService/ReplaceRules
 ```
 
@@ -486,7 +486,7 @@ Speech, images, judgments and translation route by a reserved `attributes["modal
 
 ```yaml
 rules:
-  - {name: speech, priority: 100, attributes: {modality: tts}, use: [gemini-2.5-flash-preview-tts]}
+  - {name: speech, priority: 100, attributes: {modality: tts}, use: [gemini-3.8-flash-tts]}
 ```
 
 ### Rotating the encryption key

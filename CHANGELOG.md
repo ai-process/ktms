@@ -19,12 +19,26 @@ All notable changes to KTMS are listed here. The format follows
 - `ktms_shadow_spend_nanousd_total`: what shadow calls and evaluations would have cost, by vendor and
   model; their usage events still carry 0.
 
+### Changed
+- The models a new Keystone seeds follow the vendors' current lineups and prices of December 2026.
+  OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 2027-01-14, and Google sends `gemini-2.5-flash` and
+  `gemini-2.5-pro` to other models since 2026-12-01, billed at their prices. The seed is now
+  `gpt-6-luna`, `gpt-6.2-sol`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `claude-haiku-5-5` and
+  `claude-sonnet-5-5`, with `text-embedding-3-small` and `gemini-embedding-2`. The strong model of each
+  vendor serves medium and high. A Keystone seeded already keeps its models and rules: change them with
+  `ktms config` or the console.
+- The example config and the docs use the current models.
+
 ### Fixed
 - `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
   text. These models read their input as a verbatim transcript, so the instruction Keystone puts
   before the text for older Gemini TTS models was read aloud too; 3.8 and later get the text alone
   and detect its language themselves, so `language` steers only older models. Their WAV reply is
   unwrapped before it is encoded to OGG/Opus instead of the header being encoded as samples.
+- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and the other `gpt-5` to
+  `gpt-9` ids get no `temperature`, `top_p`, `stop` or `seed`, as other OpenAI reasoning models.
+  Before, the proxy sent them to GPT-6, and OpenAI refused the call. A deployment that runs one with
+  reasoning off declares `sampling`.
 
 ### Security
 - Go 1.27.5 and `golang.org/x/net` v0.64.0: fixes GO-2026-7052, GO-2026-7051, GO-2026-7049,
