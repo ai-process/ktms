@@ -60,6 +60,11 @@ archives:
     name_template: "ktms_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE, NOTICE]
 
+# install.sh takes the version from releases/latest, so a backport must not
+# become Latest, nor replace the Homebrew formulas below.
+release:
+  make_latest: '{{ if eq (index .Env "NEWEST_RELEASE") "false" }}false{{ else }}true{{ end }}'
+
 checksum:
   name_template: checksums.txt
 
@@ -102,7 +107,7 @@ brews:
       owner: ai-process
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    skip_upload: '{{ if and (index .Env "HOMEBREW_TAP_TOKEN") (ne (index .Env "NEWEST_RELEASE") "false") }}false{{ else }}true{{ end }}'
     test: |
       system "#{bin}/ktms-node", "--version"
   - name: ktms
@@ -114,7 +119,7 @@ brews:
       owner: ai-process
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    skip_upload: '{{ if and (index .Env "HOMEBREW_TAP_TOKEN") (ne (index .Env "NEWEST_RELEASE") "false") }}false{{ else }}true{{ end }}'
     install: |
       bin.install "ktms"
       generate_completions_from_executable(bin/"ktms", "completion")

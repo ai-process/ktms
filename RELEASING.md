@@ -33,7 +33,8 @@ The `v` matters: it makes the tag a Go module version, so
    published.
 2. **Binaries** (GoReleaser, [`.goreleaser.yaml`](.goreleaser.yaml)): `ktms`, `ktms-server` and
    `ktms-node` archives for darwin and linux, amd64 and arm64, a cosign-signed `checksums.txt` and
-   an SBOM per archive, on a GitHub Release with the commit list as notes.
+   an SBOM per archive, on a GitHub Release with the commit list as notes. Only the newest
+   release is marked Latest and updates the Homebrew formulas, so a backport does neither.
 3. **Images** ([`docker-publish.yml`](.github/workflows/docker-publish.yml)): signed multi-arch
    `coyl/ktms` (`:<tag>`, `-slim` and `-audio` variants), `coyl/ktms-node` and `coyl/ktms-cli`.
    `X.Y` moves only for the newest release of its line, and `latest`, `slim` and `audio` only
