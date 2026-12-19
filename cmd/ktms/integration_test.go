@@ -129,6 +129,12 @@ func TestAgainstKeystone(t *testing.T) {
 	if out := must(0, "", "models", "list"); !strings.Contains(out, "gpt-6-luna") || !strings.Contains(out, "openai") {
 		t.Fatalf("models list: %s", out)
 	}
+	if out := must(0, "", "models", "check", "--strict"); !strings.Contains(out, "All models match the vendor catalog") {
+		t.Fatalf("models check: %s", out)
+	}
+	if out := must(0, "", "models", "check", "-o", "json"); strings.TrimSpace(out) != "[]" {
+		t.Fatalf("models check -o json: %s", out)
+	}
 	if out := must(0, "", "rules", "list"); !strings.Contains(out, "PRIORITY") {
 		t.Fatalf("rules list: %s", out)
 	}

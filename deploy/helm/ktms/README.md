@@ -49,6 +49,9 @@ helm install ktms ./deploy/helm/ktms \
 | `image.tag` | Container image tag | `""` (uses `appVersion`) |
 | `secrets.existingSecret` | Name of existing Secret with `DATABASE_URL`, `KTMS_ENCRYPTION_KEYS`, `BOOTSTRAP_ADMIN_KEY`, `REDIS_PASSWORD`, `USAGE_COLLECTOR_TOKEN` | `""` |
 | `config.routingReloadSeconds` | Replicas config poll interval in seconds | `60` |
+| `config.modelCheckInterval` | How often models are checked against the built-in vendor catalog (`"0"` turns it off) | `24h` |
+| `config.modelShutdownWarnDays` | How far ahead shutdowns and price changes are reported | `90` |
+| `config.modelPricesAutoApply` | Write the vendors' list prices over drifted ones; off when prices come from `ktms config apply` | `false` |
 | `config.redisAddr` | Optional Redis address for rate limiting | `""` |
 | `config.vendorCooldownMax` | Longest pause honoured when a vendor answers `429`/`503` with `Retry-After` (`"0"` disables pauses) | `5m` |
 | `config.spendLimitsFailMode` | Spend limit fail mode (`closed` fails safe, `open` allows unmetered; chart defaults to `closed` for production safety) | `closed` |

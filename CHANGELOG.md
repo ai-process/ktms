@@ -8,6 +8,16 @@ All notable changes to KTMS are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- A catalog of the OpenAI, Gemini API and Anthropic models ships with each release: shutdown
+  dates, replacements, redirects and list prices, with dated price changes, as of 2026-12-18.
+  Keystone checks the configured models against it at startup and every `MODEL_CHECK_INTERVAL`
+  (`24h`), logs retired, redirected and soon retired models and price drift, and exports
+  `ktms_model_lifecycle`, `ktms_model_shutdown_timestamp_seconds` and `ktms_model_price_mismatch`.
+  See [Vendor model changes](docs/operations.md#vendor-model-changes).
+- `ktms models check` prints the same findings; `--strict` exits non-zero for CI.
+- `MODEL_PRICES_AUTO_APPLY=true` writes the vendors' list prices over drifted ones, price fields only,
+  counted in `ktms_model_prices_applied_total`. Off by default: a config file applied with
+  `ktms config apply` would set the old prices back.
 - Shadow traffic for speech: `shadow_model` and `shadow_percentage` on a `tts` rule mirror
   `SynthesizeSpeech` to another TTS model after the primary answered. Each mirror is checked: a
   clip more than twice or less than half the primary's length is `duration_mismatch`, and with

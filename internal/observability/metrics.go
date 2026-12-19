@@ -242,6 +242,47 @@ var (
 		[]string{"reason"},
 	)
 
+	// ModelLifecycle is 1 per configured model the catalog knows, labelled with
+	// its vendor status, so retired or redirected models can be alerted on.
+	ModelLifecycle = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "ktms",
+			Name:      "model_lifecycle",
+			Help:      "Vendor lifecycle status of each configured model (1 = current status).",
+		},
+		[]string{"model", "vendor", "status"},
+	)
+
+	// ModelShutdownTimestamp is the vendor's announced shutdown time of a configured model.
+	ModelShutdownTimestamp = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "ktms",
+			Name:      "model_shutdown_timestamp_seconds",
+			Help:      "Announced vendor shutdown time of each configured model, Unix seconds.",
+		},
+		[]string{"model"},
+	)
+
+	// ModelPriceMismatch is 1 while a model's prices differ from the vendor's list.
+	ModelPriceMismatch = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "ktms",
+			Name:      "model_price_mismatch",
+			Help:      "1 when a model's configured prices differ from the vendor's list prices.",
+		},
+		[]string{"model"},
+	)
+
+	// ModelPricesAppliedTotal counts price updates taken from the catalog.
+	ModelPricesAppliedTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "ktms",
+			Name:      "model_prices_applied_total",
+			Help:      "Total number of model price updates applied from the model catalog.",
+		},
+		[]string{"model"},
+	)
+
 	// VendorCooldownsTotal counts pauses started because a vendor answered 429
 	// or 503 with Retry-After; skipped calls show up as fallbacks with reason "cooldown".
 	VendorCooldownsTotal = promauto.NewCounterVec(

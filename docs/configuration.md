@@ -595,6 +595,16 @@ See [When a vendor fails](concepts.md#when-a-vendor-fails).
 | `UPSTREAM_REQUEST_TIMEOUT` | `0` (disabled) | Upstream vendor timeout (total per-attempt deadline for unary/media; per-chunk idle watchdog for streaming). Stalls trip breaker and advance fallback chains. |
 | `VENDOR_COOLDOWN_MAX` | `5m` | Longest pause honoured when a vendor answers `429`/`503` with `Retry-After`. `0` disables pauses. |
 
+### Model catalog
+
+See [Vendor model changes](operations.md#vendor-model-changes).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MODEL_CHECK_INTERVAL` | `24h` | How often the configured models are checked against the built-in vendor catalog. `0` turns the check off. |
+| `MODEL_SHUTDOWN_WARN_DAYS` | `90` | How far ahead shutdowns and price changes are reported. |
+| `MODEL_PRICES_AUTO_APPLY` | `false` | Write the vendors' list prices over prices that differ. Off when prices come from a file applied with `ktms config apply`. |
+
 ### Batches
 
 See [Batch text generation](grpc-api.md#batch-text-generation).

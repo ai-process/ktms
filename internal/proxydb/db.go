@@ -735,3 +735,27 @@ func refuseActiveKeys(ctx context.Context, tx pgx.Tx, where, id string) error {
 	}
 	return nil
 }
+
+// ModelPrices are the price columns to set; nil leaves a column as it is.
+type ModelPrices struct {
+	In, Out, CacheRead, CacheWrite, BatchIn, BatchOut *float64
+}
+
+// SetModelPrices updates only the price columns, so an admin edit of other
+// fields that lands meanwhile is kept. It reports whether the model exists.
+func SetModelPrices(ctx context.Context, tx pgx.Tx, id string, p ModelPrices) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE model SET price_in_per_mtok = COALESCE($2, price_in_per_mtok),
+		   price_out_per_mtok = COALESCE($3, price_out_per_mtok),
+		   price_cache_read_per_mtok = COALESCE($4, price_cache_read_per_mtok),
+		   price_cache_write_per_mtok = COALESCE($5, price_cache_write_per_mtok),
+		   price_in_batch_per_mtok = COALESCE($6, price_in_batch_per_mtok),
+		   price_out_batch_per_mtok = COALESCE($7, price_out_batch_per_mtok),
+		   updated_at = NOW()
+		 WHERE id = $1`,
+		id, p.In, p.Out, p.CacheRead, p.CacheWrite, p.BatchIn, p.BatchOut)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}

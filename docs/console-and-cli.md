@@ -90,6 +90,7 @@ ktms context use prod
 | --- | --- |
 | Health and version | `ktms health` |
 | Look around | `ktms models list; ktms rules list` (`-o json` or `-o yaml` for scripts) |
+| Retired models and price drift | `ktms models check` (`--strict` for CI; see [Vendor model changes](operations.md#vendor-model-changes)) |
 | A client key | `ktms keys mint billing --team acme/search --rpm 120` |
 | Its vendor key | `echo "$OPENAI_KEY" \| ktms vendor-keys set billing openai` |
 | Its policy | `ktms keys policy set billing --allowed-models gpt-6-luna --tpm 200000` |
