@@ -7,10 +7,17 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and other `gpt-5` to `gpt-9` ids get no
-  `temperature`, `top_p`, `stop` or `seed`, as other OpenAI reasoning models. Before, the proxy sent them,
-  and OpenAI refused the call. A deployment that runs one with reasoning off declares `sampling`.
+### Added
+- Shadow traffic for speech: `shadow_model` and `shadow_percentage` on a `tts` rule mirror
+  `SynthesizeSpeech` to another TTS model after the primary answered. Each mirror is checked: a
+  clip more than twice or less than half the primary's length is `duration_mismatch`, and with
+  `shadow_eval` the clip is transcribed by a `modality: transcribe` rule's chain and compared with
+  the text (`extra_speech`, `missing_speech`), allowing for numbers, symbols and abbreviations read
+  as words. Results are in `ktms_shadow_speech_checks_total`, `ktms_shadow_speech_duration_ratio`
+  and `ktms_shadow_speech_transcript_drift`. Speech mirrors and their checks take RPM from a shadow
+  bucket of the client key, and the checks never trip a breaker or pause a model.
+- `ktms_shadow_spend_nanousd_total`: what shadow calls and evaluations would have cost, by vendor and
+  model; their usage events still carry 0.
 
 ### Changed
 - The models a new Keystone seeds follow the vendors' current lineups and prices of December 2026.
@@ -21,6 +28,22 @@ All notable changes to KTMS are listed here. The format follows
   vendor serves medium and high. A Keystone seeded already keeps its models and rules: change them with
   `ktms config` or the console.
 - The example config and the docs use the current models.
+
+### Fixed
+- `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
+  text. These models read their input as a verbatim transcript, so the instruction Keystone puts
+  before the text for older Gemini TTS models was read aloud too; 3.8 and later get the text alone
+  and detect its language themselves, so `language` steers only older models. Their WAV reply is
+  unwrapped before it is encoded to OGG/Opus instead of the header being encoded as samples.
+- GPT-6 models (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`) and the other `gpt-5` to
+  `gpt-9` ids get no `temperature`, `top_p`, `stop` or `seed`, as other OpenAI reasoning models.
+  Before, the proxy sent them to GPT-6, and OpenAI refused the call. A deployment that runs one with
+  reasoning off declares `sampling`.
+
+### Security
+- Go 1.27.5 and `golang.org/x/net` v0.64.0: fixes GO-2026-7052, GO-2026-7051, GO-2026-7049,
+  GO-2026-7039, GO-2026-7038, GO-2026-7037 and GO-2026-6859 in `net/http`, HTTP/2,
+  `mime/multipart` and `encoding/json`.
 
 ## [1.11.0] - 2026-12-04
 
