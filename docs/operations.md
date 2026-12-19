@@ -104,6 +104,9 @@ metrics are served next to them.
 | `ktms_batch_jobs_total`, `ktms_batch_items_total` | `vendor`, `state` | Batch progress. |
 | `ktms_batch_poll_duration_seconds` | `vendor` | Vendor batch polling, histogram. |
 | `ktms_shadow_requests_total`, `ktms_shadow_judge_evaluations_total`, `ktms_shadow_judge_scores` | | Shadow traffic and its judged quality. |
+| `ktms_shadow_speech_checks_total` | `primary_model`, `shadow_model`, `result` (`pass`, `extra_speech`, `missing_speech`, `duration_mismatch`, `no_transcriber`, `transcribe_failed`) | [Mirrored speech](configuration.md#4-rules) checked against its text and the primary's duration. |
+| `ktms_shadow_spend_nanousd_total` | `vendor`, `model` | What shadow calls and their evaluations would have cost; their usage events carry 0. |
+| `ktms_shadow_speech_duration_ratio`, `ktms_shadow_speech_transcript_drift` | `shadow_model` | Mirrored speech duration over the primary's, and the share of words its transcript drops plus adds, histograms. |
 | `ktms_legacy_headers_requests_total` | `header` | Clients still sending `X-LLM-Proxy-*` headers. |
 | `ktms_mcp_tool_calls_total` | `server`, `tool`, `status` (`success`, `tool_error`, `denied`, `throttled`, `timeout`, `too_large`, `upstream_error`, `cancelled`) | Tool calls through the [MCP gateway](mcp.md#mcp-gateway). |
 | `ktms_mcp_tool_call_duration_seconds` | `server` | Tool call duration, histogram. |
