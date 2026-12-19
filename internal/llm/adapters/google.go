@@ -590,6 +590,62 @@ func speakInstruction(language string) string {
 	return "Read the following aloud exactly as written, in its native pronunciation:\n\n"
 }
 
+// ttsTranscriptOnly reports whether a Gemini TTS model reads its input strictly as
+// a transcript (3.8 and later): speakInstruction would be spoken aloud there, and
+// the language is detected from the text.
+func ttsTranscriptOnly(model string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(model, "models/"), "gemini-")
+	if !ok {
+		return false
+	}
+	version, _, _ := strings.Cut(rest, "-")
+	majorStr, minorStr, _ := strings.Cut(version, ".")
+	major, err := strconv.Atoi(majorStr)
+	if err != nil {
+		return false
+	}
+	minor := 0
+	if minorStr != "" {
+		if minor, err = strconv.Atoi(minorStr); err != nil {
+			return false
+		}
+	}
+	return major > 3 || major == 3 && minor >= 8
+}
+
+// ttsInput is the text a TTS model is given for a phrase.
+func ttsInput(model, language, text string) string {
+	if ttsTranscriptOnly(model) {
+		return text
+	}
+	return speakInstruction(language) + text
+}
+
+// speechPCM collects the 16-bit mono PCM of a TTS reply and its rate. Older models
+// send raw PCM ("audio/L16;rate=24000"); 3.8 sends a WAV file per part.
+func speechPCM(parts []*genai.Part) (pcm []byte, rate int, err error) {
+	rate = ttsOutputSampleRate
+	for _, part := range parts {
+		if part == nil || part.InlineData == nil || len(part.InlineData.Data) == 0 {
+			continue
+		}
+		data := part.InlineData.Data
+		if audio.IsWAV(data) {
+			samples, r, err := audio.DecodeWAV(data)
+			if err != nil {
+				return nil, 0, err
+			}
+			pcm, rate = append(pcm, samples...), r
+			continue
+		}
+		pcm = append(pcm, data...)
+		if r := mimeSampleRate(part.InlineData.MIMEType); r > 0 {
+			rate = r
+		}
+	}
+	return pcm, rate, nil
+}
+
 // mimeSampleRate parses the rate from a PCM MIME type like
 // "audio/L16;codec=pcm;rate=24000"; 0 when absent.
 func mimeSampleRate(mime string) int {
@@ -670,7 +726,7 @@ func (a *GoogleAdapter) SetTTS(model, voice string) {
 }
 
 // SynthesizeSpeech generates OGG/Opus audio for a short phrase. Gemini returns
-// raw PCM, which is transcoded to OGG/Opus via ffmpeg (must be on PATH).
+// PCM (raw or in WAV), which is transcoded to OGG/Opus via ffmpeg (must be on PATH).
 func (a *GoogleAdapter) SynthesizeSpeech(ctx context.Context, text, language, userID string, meta map[string]string) (*llm.SpeechResult, error) {
 	// failed carries the actual TTS model alongside an error so usage tracking
 	// records the real model (not the wrapping candidate's chat-model label).
@@ -690,7 +746,7 @@ func (a *GoogleAdapter) SynthesizeSpeech(ctx context.Context, text, language, us
 			PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: a.ttsVoice},
 		}
 	}
-	contents := []*genai.Content{genai.NewContentFromText(speakInstruction(language)+text, genai.RoleUser)}
+	contents := []*genai.Content{genai.NewContentFromText(ttsInput(a.ttsModel, language, text), genai.RoleUser)}
 
 	var lastErr error
 	// One local retry for a transient API error. A reply carrying no audio is
@@ -703,21 +759,15 @@ func (a *GoogleAdapter) SynthesizeSpeech(ctx context.Context, text, language, us
 			lastErr = err
 			continue
 		}
-		var pcm []byte
-		rate := ttsOutputSampleRate
+		var parts []*genai.Part
 		for _, cand := range resp.Candidates {
-			if cand.Content == nil {
-				continue
+			if cand.Content != nil {
+				parts = append(parts, cand.Content.Parts...)
 			}
-			for _, part := range cand.Content.Parts {
-				if part.InlineData == nil || len(part.InlineData.Data) == 0 {
-					continue
-				}
-				pcm = append(pcm, part.InlineData.Data...)
-				if r := mimeSampleRate(part.InlineData.MIMEType); r > 0 {
-					rate = r
-				}
-			}
+		}
+		pcm, rate, err := speechPCM(parts)
+		if err != nil {
+			return failed(fmt.Errorf("gemini tts: %w", err))
 		}
 		if len(pcm) == 0 {
 			return failed(fmt.Errorf("gemini returned text, not speech: %w", llm.ErrNoAudioContent))
