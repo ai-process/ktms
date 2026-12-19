@@ -30,6 +30,14 @@ All notable changes to KTMS are listed here. The format follows
 - The example config and the docs use the current models.
 
 ### Fixed
+- A model the vendor shut down moves the call to the next model of the chain: OpenAI's
+  `404 model_not_found`, Anthropic's `not_found_error` about the model, Gemini's `NOT_FOUND` for
+  `models/...`, Groq's `model_decommissioned` and Azure's `DeploymentNotFound`. Before, the error ended
+  the chain, so a retired model at the head of a rule broke the rule (OpenAI shuts down `gpt-4o` and
+  `gpt-4o-mini` on 2027-01-14). The switch is logged and counted in
+  `ktms_fallbacks_total{reason="model_not_found"}`; a chain of such models ends with `vendor_error`.
+  Other `404`s still end the chain, and OpenAI's `403 model_not_found`, a project without access, stays
+  `auth`.
 - `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
   text. These models read their input as a verbatim transcript, so the instruction Keystone puts
   before the text for older Gemini TTS models was read aloud too; 3.8 and later get the text alone
