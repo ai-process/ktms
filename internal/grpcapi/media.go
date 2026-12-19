@@ -188,7 +188,7 @@ type mediaPlan struct {
 	meta     map[string]string
 	adapter  func(m *proxydb.Model) (llm.ClientAdapter, error)
 	cooldown router.Cooldown
-	// The rule's mirror: a model that passes the same filters, or nil.
+	// The tts rule's mirror: a model that passes the same filters, or nil.
 	shadowModel      *proxydb.Model
 	shadowPercentage float64
 	shadowEval       bool
@@ -266,7 +266,8 @@ func (s *ProxyServer) planMedia(ctx context.Context, attrs map[string]string, ov
 		adapter:  func(m *proxydb.Model) (llm.ClientAdapter, error) { return snap.Adapter(id.KeyID, m) },
 		cooldown: s.cooldownFor(snap, id),
 	}
-	if matched != nil && matched.ShadowModel != "" && matched.ShadowPercentage > 0 {
+	// Only speech mirrors so far; other modalities skip the lookup.
+	if modality == modalityTTS && matched != nil && matched.ShadowModel != "" && matched.ShadowPercentage > 0 {
 		plan.shadowModel = mediaShadowModel(ctx, snap, id, matched.ShadowModel, modality, capabilities, restricted)
 		plan.shadowPercentage, plan.shadowEval = matched.ShadowPercentage, matched.ShadowEval
 	}

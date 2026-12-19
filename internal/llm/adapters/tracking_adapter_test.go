@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/ai-process/ktms/internal/llm"
+	"github.com/ai-process/ktms/internal/observability"
 	usagev1 "github.com/ai-process/ktms/internal/usagereport/gen/usage/v1"
 )
 
@@ -216,6 +219,10 @@ func TestTrackingAdapterShadowZeroCost(t *testing.T) {
 	}
 	if tracker.cost != 0 {
 		t.Fatalf("shadow request cost via context = %d, want 0", tracker.cost)
+	}
+	// The price still shows, apart from anyone's bill.
+	if got := testutil.ToFloat64(observability.ShadowSpendNanoUSD.WithLabelValues("openai", "gpt-test")); got != float64(expectedFullCost) {
+		t.Fatalf("shadow spend counter = %v, want %d", got, expectedFullCost)
 	}
 }
 

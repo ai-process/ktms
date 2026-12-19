@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -36,10 +37,17 @@ const (
 	// Share of the input's words a transcript may add or drop: ASR noise on
 	// short phrases, not a model reading something else.
 	speechWordTolerance = 0.25
-	// A mirror this many times longer or shorter than the primary is suspect.
+	// Added words below this never count, so a repeated "ja" on a one-word
+	// phrase is not extra speech; a spoken instruction is a dozen words.
+	speechMinExtraWords = 3
+	// A mirror this many times longer or shorter than the primary, and this
+	// much apart, is suspect; the gap keeps one-word clips out of it.
 	speechDurationTolerance = 2.0
-	speechCheckTimeout      = 30 * time.Second
-	transcribePrompt        = "Transcribe this audio verbatim, in the language spoken. Output only the transcript."
+	speechDurationGapMs     = 2000
+	// Longer texts are compared on their first words only.
+	speechMaxWords     = 1000
+	speechCheckTimeout = 30 * time.Second
+	transcribePrompt   = "Transcribe this audio verbatim, in the language spoken. Output only the transcript."
 )
 
 // speechShadow mirrors a SynthesizeSpeech call and compares the clip's duration
@@ -86,12 +94,12 @@ func shadowMeta(meta map[string]string) map[string]string {
 }
 
 func (s *ProxyServer) checkShadowSpeech(ctx context.Context, plan *mediaPlan, text string, pm *proxydb.Model, pres *llm.SpeechResult, sm *proxydb.Model, sres *llm.SpeechResult) {
-	ratio := 0.0
-	if pres.DurationMs > 0 {
-		ratio = float64(sres.DurationMs) / float64(pres.DurationMs)
+	durationOK := true
+	if pres.DurationMs > 0 && sres.DurationMs > 0 { // OpenAI TTS reports no duration
+		ratio := float64(sres.DurationMs) / float64(pres.DurationMs)
 		observability.ShadowSpeechDurationRatio.WithLabelValues(sm.ID).Observe(ratio)
+		durationOK = durationsAgree(pres.DurationMs, sres.DurationMs)
 	}
-	durationOK := ratio == 0 || (ratio <= speechDurationTolerance && ratio >= 1/speechDurationTolerance)
 
 	result := speechPass
 	var missing, extra float64
@@ -104,9 +112,12 @@ func (s *ProxyServer) checkShadowSpeech(ctx context.Context, plan *mediaPlan, te
 			result = speechTranscribeFailed
 			log.Warn().Err(err).Str("shadow_model", sm.ID).Msg("shadow speech check: transcription failed")
 		default:
-			missing, extra = transcriptDrift(text, transcript)
-			observability.ShadowSpeechTranscriptDrift.WithLabelValues(sm.ID).Observe(missing + extra)
-			result = speechVerdict(missing, extra, durationOK)
+			d := transcriptDrift(text, transcript)
+			if d.inputWords > 0 {
+				missing, extra = float64(d.missing)/float64(d.inputWords), float64(d.extra)/float64(d.inputWords)
+				observability.ShadowSpeechTranscriptDrift.WithLabelValues(sm.ID).Observe(missing + extra)
+			}
+			result = speechVerdict(d, durationOK)
 		}
 	}
 	if (result == speechPass || result == speechNoTranscriber) && !durationOK {
@@ -124,11 +135,23 @@ func (s *ProxyServer) checkShadowSpeech(ctx context.Context, plan *mediaPlan, te
 		Msg("shadow speech check finished")
 }
 
-func speechVerdict(missing, extra float64, durationOK bool) string {
+func durationsAgree(primaryMs, shadowMs int) bool {
+	gap := shadowMs - primaryMs
+	if gap < 0 {
+		gap = -gap
+	}
+	ratio := float64(shadowMs) / float64(primaryMs)
+	return gap <= speechDurationGapMs || (ratio <= speechDurationTolerance && ratio >= 1/speechDurationTolerance)
+}
+
+// speechVerdict judges word counts relative to inputWords, the input's length.
+func speechVerdict(d speechDrift, durationOK bool) string {
+	n := float64(d.inputWords)
 	switch {
-	case extra > speechWordTolerance:
+	case d.extra >= speechMinExtraWords && float64(d.extra) > speechWordTolerance*n:
 		return speechExtra
-	case missing > speechWordTolerance:
+	case d.inputWords > 0 && d.outputWords == 0,
+		d.missing >= 2 && float64(d.missing) > speechWordTolerance*n:
 		return speechMissing
 	case !durationOK:
 		return speechDuration
@@ -138,30 +161,31 @@ func speechVerdict(missing, extra float64, durationOK bool) string {
 
 var errNoTranscriber = errors.New("no transcribe rule or audio_input model")
 
-// transcribeShadow asks the transcribe chain what the mirror said. Like the
-// shadow judge it spends no caller budget and is billed as shadow traffic.
+// transcribeShadow asks the transcribe chain what the mirror said, within the
+// key's model policy. It is shadow traffic: no caller budget or RPM slot, and
+// its failures neither trip a breaker nor pause the model for real calls.
 func (s *ProxyServer) transcribeShadow(ctx context.Context, plan *mediaPlan, res *llm.SpeechResult) (string, error) {
-	ctx = withInternalCall(llm.WithShadowTraffic(ctx))
-	tp, err := s.planMediaFor(ctx, plan.identity, mediaQuery{attrs: plan.attrs, modality: modalityTranscribe, caps: []string{registry.CapabilityAudioInput}}, nil)
+	ctx = llm.WithShadowTraffic(ctx)
+	tp, err := s.planMedia(ctx, plan.attrs, "", modalityTranscribe, registry.CapabilityAudioInput)
 	if err != nil {
-		return "", errNoTranscriber
+		return "", fmt.Errorf("%w: %v", errNoTranscriber, err)
 	}
 	meta := shadowMeta(tp.meta)
 	meta["shadow_check"] = "speech"
 
 	var th router.Throttle = router.NoopThrottle{}
 	if s.throttle != nil {
-		th = judgeThrottle{s.throttle}
+		th = shadowThrottle{s.throttle}
 	}
+	breaker, cooldown := router.ObserveOnly(s.circuitBreaker, tp.cooldown)
 	var transcript string
 	_, err = router.ExecuteMedia(ctx, th, router.MediaRequest{
 		Chain:          tp.chain,
 		KeyName:        tp.identity.Name,
 		UserID:         router.UserID(tp.attrs, tp.identity.Name),
 		TeamID:         tp.identity.TeamID,
-		Estimate:       int64(res.DurationMs/1000*32 + 100), // about 32 audio tokens a second
-		CircuitBreaker: s.circuitBreaker,
-		Cooldown:       tp.cooldown,
+		CircuitBreaker: breaker,
+		Cooldown:       cooldown,
 		Adapter:        tp.adapter,
 		Call: func(callCtx context.Context, m *proxydb.Model, adapter llm.ClientAdapter) (llm.TokensUsage, error) {
 			chat := llm.NewChatContext()
@@ -185,38 +209,133 @@ func (s *ProxyServer) transcribeShadow(ctx context.Context, plan *mediaPlan, res
 	return transcript, err
 }
 
-// transcriptDrift is the share of the input's words the transcript lacks and
-// the share it adds, by the longest common word sequence.
-func transcriptDrift(input, transcript string) (missing, extra float64) {
-	in, out := speechWords(input), speechWords(transcript)
-	if len(in) == 0 {
-		return 0, 0
-	}
-	common := lcsLen(in, out)
-	n := float64(len(in))
-	return float64(len(in)-common) / n, float64(len(out)-common) / n
+// shadowThrottle admits shadow checks on the key's shadow RPM bucket and books
+// nothing against budgets or spend limits.
+type shadowThrottle struct{ router.Throttle }
+
+func (t shadowThrottle) AllowRPM(ctx context.Context, keyName, _ string, m *proxydb.Model) bool {
+	return t.Throttle.AllowRPM(ctx, router.ShadowKeyName(keyName), "", m)
 }
 
-func speechWords(s string) []string {
-	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
-	})
+func (shadowThrottle) Reserve(context.Context, *proxydb.Model, string, string, string, int64, int64) (*router.Reservation, string) {
+	return nil, ""
 }
 
-func lcsLen(a, b []string) int {
-	prev, cur := make([]int, len(b)+1), make([]int, len(b)+1)
-	for i := range a {
-		for j := range b {
-			switch {
-			case a[i] == b[j]:
-				cur[j+1] = prev[j] + 1
-			case prev[j+1] >= cur[j]:
-				cur[j+1] = prev[j+1]
-			default:
-				cur[j+1] = cur[j]
+func (shadowThrottle) Settle(*router.Reservation, llm.TokensUsage) {}
+
+// speechDrift counts the input's words absent from the transcript and the
+// transcript's words beyond what the input may be read as.
+type speechDrift struct{ inputWords, outputWords, missing, extra int }
+
+// transcriptDrift aligns the tokens by their longest common sequence. In each
+// unmatched stretch, transcript words beyond the input read aloud are extra, and
+// input words (numbers and symbols aside) beyond the transcript's are missing.
+func transcriptDrift(input, transcript string) speechDrift {
+	in, out := speechTokens(input), speechTokens(transcript)
+	in, out = in[:min(len(in), speechMaxWords)], out[:min(len(out), speechMaxWords)]
+	d := speechDrift{inputWords: len(in), outputWords: len(out)}
+	i0, j0 := 0, 0
+	gap := func(i1, j1 int) {
+		allowed := 0
+		words := 0
+		for _, t := range in[i0:i1] {
+			allowed += spokenWords(t)
+			if isWord(t) {
+				words++
 			}
 		}
-		prev, cur = cur, prev
+		d.extra += max(0, (j1-j0)-allowed)
+		d.missing += max(0, words-(j1-j0))
 	}
-	return prev[len(b)]
+	for _, p := range commonWords(in, out) {
+		gap(p[0], p[1])
+		i0, j0 = p[0]+1, p[1]+1
+	}
+	gap(len(in), len(out))
+	return d
+}
+
+// speakableSymbols are read out as words ("50 %" is "fifty per cent"), so they
+// are tokens of their own.
+const speakableSymbols = "%‰€$£¥₽&+=@#°§/×"
+
+func speechTokens(s string) []string {
+	var out []string
+	var word []rune
+	flush := func() {
+		if len(word) > 0 {
+			out = append(out, string(word))
+			word = word[:0]
+		}
+	}
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Mn, r):
+			word = append(word, r)
+		case strings.ContainsRune(speakableSymbols, r):
+			flush()
+			out = append(out, string(r))
+		default:
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+// spokenWords is how many words an input token may be read as: numbers grow
+// with their digits ("2026" is "two thousand twenty six"), symbols and short
+// tokens such as abbreviations ("z", "b", "usw") expand to a few.
+func spokenWords(t string) int {
+	digits := 0
+	for _, r := range t {
+		if unicode.IsDigit(r) {
+			digits++
+		}
+	}
+	switch {
+	case digits > 0:
+		return 2*digits + 1
+	case utf8.RuneCountInString(t) <= 3:
+		return 3
+	}
+	return 1
+}
+
+// isWord is a token the transcript should contain as written: not a number or
+// a symbol, which a transcriber may write either way.
+func isWord(t string) bool {
+	return !strings.ContainsFunc(t, unicode.IsDigit) && !strings.ContainsAny(t, speakableSymbols)
+}
+
+// commonWords returns the index pairs of a longest common subsequence.
+func commonWords(a, b []string) [][2]int {
+	n, m := len(a), len(b)
+	l := make([]uint16, (n+1)*(m+1)) // l[i*(m+1)+j]: LCS of a[i:] and b[j:]
+	at := func(i, j int) uint16 { return l[i*(m+1)+j] }
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			switch {
+			case a[i] == b[j]:
+				l[i*(m+1)+j] = at(i+1, j+1) + 1
+			case at(i+1, j) >= at(i, j+1):
+				l[i*(m+1)+j] = at(i+1, j)
+			default:
+				l[i*(m+1)+j] = at(i, j+1)
+			}
+		}
+	}
+	var pairs [][2]int
+	for i, j := 0, 0; i < n && j < m; {
+		switch {
+		case a[i] == b[j]:
+			pairs = append(pairs, [2]int{i, j})
+			i, j = i+1, j+1
+		case at(i+1, j) >= at(i, j+1):
+			i++
+		default:
+			j++
+		}
+	}
+	return pairs
 }

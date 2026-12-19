@@ -22,31 +22,55 @@ const spokenInstruction = "Read the following aloud in German, exactly as writte
 
 func TestTranscriptDrift(t *testing.T) {
 	cases := []struct {
-		transcript     string
-		missing, extra float64
-		verdict        string
+		input, transcript string
+		want              string
 	}{
-		{"Hallo, mir geht es sehr gut.", 0, 0, speechPass},
-		{"hallo mir geht's sehr gut", 1.0 / 6, 1.0 / 6, speechPass},
-		{"Hallo, mir geht", 0.5, 0, speechMissing},
-		{spokenInstruction, 0, 17.0 / 6, speechExtra},
-		{"", 1, 0, speechMissing},
+		{phrase, "Hallo, mir geht es sehr gut.", speechPass},
+		{phrase, "hallo mir geht's sehr gut", speechPass},
+		{"Der Zug fährt um 14:30 Uhr ab.", "Der Zug fährt um vierzehn Uhr dreißig ab.", speechPass},
+		{"Der Preis steigt um 50 % im Jahr 2026.", "Der Preis steigt um fünfzig Prozent im Jahr zweitausendsechsundzwanzig.", speechPass},
+		{"It costs $1,250.", "It costs one thousand two hundred fifty dollars.", speechPass},
+		{"Version 3.8 ist da.", "Version drei Punkt acht ist da.", speechPass},
+		{"Wir treffen uns z.B. am Montag.", "Wir treffen uns zum Beispiel am Montag.", speechPass},
+		{"Ja.", "Ja, ja.", speechPass},
+		{"Snappy", "Snappi", speechPass},
+		{"Ćao, kako si?", "Ćao, kako si?", speechPass},
+		{"Здраво, како си?", "Здраво како си", speechPass},
+		{phrase, spokenInstruction, speechExtra},
+		{"Erzähl mir einen Witz.", "Erzähl mir einen Witz. Warum können Geister so schlecht lügen? Weil man durch sie hindurchsieht.", speechExtra},
+		{phrase, "", speechMissing},
+		{"Hallo! Mir geht es sehr gut, und wie geht es dir heute?", "Hallo! Mir geht", speechMissing},
 	}
 	for _, c := range cases {
-		missing, extra := transcriptDrift(phrase, c.transcript)
-		if !near(missing, c.missing) || !near(extra, c.extra) {
-			t.Errorf("%q: missing %.3f extra %.3f, want %.3f %.3f", c.transcript, missing, extra, c.missing, c.extra)
-		}
-		if v := speechVerdict(missing, extra, true); v != c.verdict {
-			t.Errorf("%q: verdict %s, want %s", c.transcript, v, c.verdict)
+		d := transcriptDrift(c.input, c.transcript)
+		if got := speechVerdict(d, true); got != c.want {
+			t.Errorf("%q -> %q: %s (%+v), want %s", c.input, c.transcript, got, d, c.want)
 		}
 	}
-	if v := speechVerdict(0, 0, false); v != speechDuration {
+	if v := speechVerdict(transcriptDrift(phrase, phrase), false); v != speechDuration {
 		t.Errorf("long clip with a clean transcript: %s, want %s", v, speechDuration)
 	}
 }
 
-func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+func TestDurationsAgree(t *testing.T) {
+	cases := []struct {
+		primary, shadow int
+		want            bool
+	}{
+		{1500, 1500, true},   // one word, both padded
+		{400, 1300, true},    // one word, three times longer but under a second apart
+		{2000, 3900, true},   // under the gap
+		{10000, 16000, true}, // within the ratio
+		{2000, 8000, false},  // 3.8 reading out the instruction
+		{10000, 25000, false},
+		{9000, 3000, false},
+	}
+	for _, c := range cases {
+		if got := durationsAgree(c.primary, c.shadow); got != c.want {
+			t.Errorf("durationsAgree(%d, %d) = %v, want %v", c.primary, c.shadow, got, c.want)
+		}
+	}
+}
 
 // speaker is a TTS model that reports what it was asked for.
 type speaker struct {

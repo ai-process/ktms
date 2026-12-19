@@ -251,6 +251,17 @@ var (
 		[]string{"model", "role"},
 	)
 
+	// ShadowSpendNanoUSD is what shadow calls and their checks would have cost;
+	// their usage events carry 0.
+	ShadowSpendNanoUSD = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "ktms",
+			Name:      "shadow_spend_nanousd_total",
+			Help:      "Priced cost of shadow calls and their evaluations in nano-USD, by vendor and model; their usage events carry 0.",
+		},
+		[]string{"vendor", "model"},
+	)
+
 	// ShadowSpeechChecksTotal counts checks of mirrored speech against the text
 	// it was asked to say and the primary's duration.
 	ShadowSpeechChecksTotal = promauto.NewCounterVec(
