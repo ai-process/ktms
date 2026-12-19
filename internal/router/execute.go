@@ -900,6 +900,100 @@ type MediaRequest struct {
 	Call func(ctx context.Context, m *proxydb.Model, adapter llm.ClientAdapter) (llm.TokensUsage, error)
 	// Adapter resolves the vendor adapter for a chain model.
 	Adapter func(m *proxydb.Model) (llm.ClientAdapter, error)
+	// Shadow mirrors a call that succeeded to another model; nil disables it.
+	Shadow *MediaShadow
+}
+
+// ShadowKeyName is the RPM bucket of a client key's mirrored media calls: the
+// model's rate applies to them, but never takes a slot from the key's traffic.
+func ShadowKeyName(keyName string) string { return "shadow:" + keyName }
+
+// ObserveOnly lets a shadow call skip an open breaker or a paused model without
+// reporting to the breaker or starting a pause: its failures stay its own.
+func ObserveOnly(cb CircuitBreaker, cd Cooldown) (CircuitBreaker, Cooldown) {
+	var b CircuitBreaker
+	if cb != nil {
+		b = observedBreaker{cb}
+	}
+	var c Cooldown
+	if cd != nil {
+		c = observedCooldown{cd}
+	}
+	return b, c
+}
+
+type observedBreaker struct{ cb CircuitBreaker }
+
+func (o observedBreaker) Allow(vendor, model string) bool               { return o.cb.IsClosed(vendor, model) }
+func (o observedBreaker) Report(context.Context, string, string, error) {}
+func (o observedBreaker) Release(string, string)                        {}
+func (o observedBreaker) IsClosed(vendor, model string) bool            { return o.cb.IsClosed(vendor, model) }
+
+type observedCooldown struct{ cd Cooldown }
+
+func (o observedCooldown) Remaining(m *proxydb.Model) time.Duration          { return o.cd.Remaining(m) }
+func (o observedCooldown) Pause(*proxydb.Model, time.Duration) time.Duration { return 0 }
+
+// MediaShadow mirrors Percentage of a media call's successes to Model in the
+// background. Call runs after primary answered, so it can compare with it.
+type MediaShadow struct {
+	Model      *proxydb.Model
+	Percentage float64
+	Call       func(ctx context.Context, primary, m *proxydb.Model, adapter llm.ClientAdapter) error
+}
+
+// dispatchShadow runs the mirror as the text path does: never on the caller's
+// latency, budgets or circuit breakers, within the shared shadow capacity.
+func (r *MediaRequest) dispatchShadow(ctx context.Context, th Throttle, primary *proxydb.Model) {
+	sh := r.Shadow
+	if sh == nil || sh.Model == nil || sh.Call == nil || sh.Model.ID == primary.ID ||
+		sh.Percentage <= 0 || !samplePercentage(sh.Percentage) {
+		return
+	}
+	m := sh.Model
+	count := func(status string) {
+		observability.ShadowRequestsTotal.WithLabelValues(m.Vendor, m.ID, status).Inc()
+	}
+	select {
+	case shadowSem <- struct{}{}:
+	default:
+		count("dropped")
+		log.Warn().Str("shadow_model", m.ID).Msg("shadow capacity exceeded, dropping mirror request")
+		return
+	}
+	cb, cooldown, adapterFn, keyName := r.CircuitBreaker, r.Cooldown, r.Adapter, r.KeyName
+
+	go func() {
+		defer func() { <-shadowSem }()
+		defer panicsafe.Guard("router: media shadow dispatch")
+
+		shadowCtx, cancel := context.WithTimeout(llm.WithShadowTraffic(context.WithoutCancel(ctx)), defaultShadowTimeout)
+		defer cancel()
+		if cb != nil && !cb.IsClosed(m.Vendor, m.ID) {
+			count("circuit_open")
+			return
+		}
+		if _, paused := coolingDown(cooldown, m); paused {
+			count("cooldown")
+			return
+		}
+		if th != nil && !th.AllowRPM(shadowCtx, ShadowKeyName(keyName), "", m) {
+			count("throttled")
+			return
+		}
+		adapter, err := adapterFn(m)
+		if err != nil {
+			count("error")
+			log.Warn().Err(err).Str("shadow_model", m.ID).Msg("shadow adapter creation failed")
+			return
+		}
+		if err := sh.Call(shadowCtx, primary, m, adapter); err != nil {
+			count("error")
+			log.Warn().Err(err).Str("shadow_model", m.ID).Str("vendor", m.Vendor).Msg("shadow execution failed")
+			return
+		}
+		count("success")
+	}()
 }
 
 // ExecuteMedia walks the chain for a non-text call. A retryable failure — which
@@ -998,6 +1092,7 @@ func ExecuteMedia(ctx context.Context, th Throttle, r MediaRequest) (*proxydb.Mo
 		err = pauseOnRetryAfter(r.Cooldown, m, err)
 		paused.note(err)
 		if err == nil {
+			r.dispatchShadow(ctx, th, m)
 			return m, nil
 		}
 		lastErr = err

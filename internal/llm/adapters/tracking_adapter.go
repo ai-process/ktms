@@ -48,6 +48,11 @@ func (t *TrackingAdapter) WithPricer(p Pricer) *TrackingAdapter {
 
 func (t *TrackingAdapter) cost(ctx context.Context, usage llm.TokensUsage, startedAt time.Time) int64 {
 	if llm.IsShadowTraffic(ctx) {
+		// Usage events carry 0 so no one is billed for a mirror; its price
+		// still shows, per model, in the shadow spend counter.
+		if t.pricer != nil {
+			observability.ShadowSpendNanoUSD.WithLabelValues(t.vendor, t.model).Add(float64(t.pricer(usage, startedAt)))
+		}
 		return 0
 	}
 	if t.pricer == nil {

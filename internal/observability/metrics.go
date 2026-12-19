@@ -251,6 +251,51 @@ var (
 		[]string{"model", "role"},
 	)
 
+	// ShadowSpendNanoUSD is what shadow calls and their checks would have cost;
+	// their usage events carry 0.
+	ShadowSpendNanoUSD = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "ktms",
+			Name:      "shadow_spend_nanousd_total",
+			Help:      "Priced cost of shadow calls and their evaluations in nano-USD, by vendor and model; their usage events carry 0.",
+		},
+		[]string{"vendor", "model"},
+	)
+
+	// ShadowSpeechChecksTotal counts checks of mirrored speech against the text
+	// it was asked to say and the primary's duration.
+	ShadowSpeechChecksTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "ktms",
+			Name:      "shadow_speech_checks_total",
+			Help:      "Checks of mirrored speech by primary model, shadow model and result (pass, extra_speech, missing_speech, duration_mismatch, no_transcriber, transcribe_failed).",
+		},
+		[]string{"primary_model", "shadow_model", "result"},
+	)
+
+	// ShadowSpeechDurationRatio is the mirror's duration over the primary's.
+	ShadowSpeechDurationRatio = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "ktms",
+			Name:      "shadow_speech_duration_ratio",
+			Help:      "Duration of mirrored speech divided by the primary's.",
+			Buckets:   []float64{0.25, 0.5, 0.75, 0.9, 1.1, 1.25, 1.5, 2, 3, 5},
+		},
+		[]string{"shadow_model"},
+	)
+
+	// ShadowSpeechTranscriptDrift is the share of words the mirror's transcript
+	// drops plus the share it adds, relative to the input text.
+	ShadowSpeechTranscriptDrift = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "ktms",
+			Name:      "shadow_speech_transcript_drift",
+			Help:      "Words missing from plus words added to the mirrored speech's transcript, as a share of the input's words.",
+			Buckets:   []float64{0, 0.1, 0.25, 0.5, 1, 2, 4},
+		},
+		[]string{"shadow_model"},
+	)
+
 	// LegacyHeadersRequestsTotal tracks requests using deprecated X-LLM-Proxy-* headers.
 	LegacyHeadersRequestsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
