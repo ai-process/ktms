@@ -309,7 +309,7 @@ How a rule is chosen:
 | `needs`, `attributes` | What the rule matches. A rule with `needs` must have a model in its chain that meets them. |
 | `weights` | Canary or A/B: one positive integer per model in `use`, e.g. `[90, 10]`. Sticky per `canary_key` or `user_id` attribute (salted per rule name); otherwise, or with `canary_mode: "random"`, weighted random. Without `weights`, 100% goes to `use[0]`. |
 | `shadow_model`, `shadow_percentage` | Mirrors 0–100% of the rule's traffic to a candidate model in the background. No effect on the caller's latency or answer. |
-| `shadow_eval` | With `shadow_model`: a judge compares primary and shadow answers in the background (`primary`, `shadow` or `tie`, and quality scores), exported as `ktms_shadow_judge_evaluations_total` and `ktms_shadow_judge_scores`. |
+| `shadow_eval` | With `shadow_model`: a judge compares primary and shadow answers in the background (`primary`, `shadow` or `tie`, and quality scores), exported as `ktms_shadow_judge_evaluations_total` and `ktms_shadow_judge_scores`. On a `tts` rule it checks the mirrored speech instead (below). |
 | `enabled` | Off skips the rule. |
 
 **Shadow calls** are not billed to end users (0 nano-USD in usage events), carry `is_shadow: "true"`
@@ -317,6 +317,41 @@ and `shadow: "true"`, do not count against the caller's spend limits or token bu
 RPM and global concurrency limits (512 shadow calls, 256 evaluations), and never trip circuit
 breakers for primary traffic. Evaluations respect the judge model's RPM and circuit breaker without
 spending the caller's limits.
+
+**Speech mirrors.** On a rule with `attributes: {modality: tts}`, the shadow model, which must declare
+`tts` and be allowed for the client key, speaks the same text after the primary answered, in the
+background. It takes its RPM slots from a bucket of its own per client key (`shadow:<key>`), never
+from the caller's. Each mirror is checked:
+
+- **Duration** (when both models report one; Gemini does, OpenAI does not): more than twice or less
+  than half the primary's length, and over 2 seconds apart, is `duration_mismatch`.
+- **Transcript**, with `shadow_eval`: the clip is transcribed by the chain of a `modality: transcribe`
+  rule (models declaring `audio_input`, allowed for the key) and aligned with the text word by word.
+  Three or more added words that are over a quarter of the text is `extra_speech` (a model reading
+  out an instruction or answering the text); two or more missing words over a quarter of it, or an
+  empty transcript, is `missing_speech`. Numbers, symbols (`%`, `€`, `/`, …) and short tokens such
+  as abbreviations may be read as several words, and a different word in the same place counts as
+  neither. Without a transcribe rule the result is `no_transcriber` and only the duration counts.
+
+The transcription is shadow traffic with `shadow_check: "speech"`: no budget, no RPM slot of the
+caller, and its failures neither trip a circuit breaker nor pause the model for real calls. Results
+go to `ktms_shadow_speech_checks_total`; what mirrors and checks would have cost goes to
+`ktms_shadow_spend_nanousd_total`, since their usage events carry 0.
+
+```yaml
+rules:
+  - name: tts-default
+    priority: 100
+    attributes: {modality: tts}
+    use: [gemini-2.5-flash-preview-tts]
+    shadow_model: gemini-3.8-flash-tts
+    shadow_percentage: 5
+    shadow_eval: true
+  - name: transcribe
+    priority: 100
+    attributes: {modality: transcribe}
+    use: [gemini-3.6-flash]
+```
 
 `ReplaceRules` swaps the whole set atomically; there is no per-rule change. `GetConfig` shows the live set.
 

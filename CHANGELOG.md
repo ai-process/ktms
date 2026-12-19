@@ -7,6 +7,18 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Shadow traffic for speech: `shadow_model` and `shadow_percentage` on a `tts` rule mirror
+  `SynthesizeSpeech` to another TTS model after the primary answered. Each mirror is checked: a
+  clip more than twice or less than half the primary's length is `duration_mismatch`, and with
+  `shadow_eval` the clip is transcribed by a `modality: transcribe` rule's chain and compared with
+  the text (`extra_speech`, `missing_speech`), allowing for numbers, symbols and abbreviations read
+  as words. Results are in `ktms_shadow_speech_checks_total`, `ktms_shadow_speech_duration_ratio`
+  and `ktms_shadow_speech_transcript_drift`. Speech mirrors and their checks take RPM from a shadow
+  bucket of the client key, and the checks never trip a breaker or pause a model.
+- `ktms_shadow_spend_nanousd_total`: what shadow calls and evaluations would have cost, by vendor and
+  model; their usage events still carry 0.
+
 ### Fixed
 - `SynthesizeSpeech` on `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` speaks only the
   text. These models read their input as a verbatim transcript, so the instruction Keystone puts
