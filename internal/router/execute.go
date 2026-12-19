@@ -906,6 +906,36 @@ type MediaRequest struct {
 	Shadow *MediaShadow
 }
 
+// ShadowKeyName is the RPM bucket of a client key's mirrored media calls: the
+// model's rate applies to them, but never takes a slot from the key's traffic.
+func ShadowKeyName(keyName string) string { return "shadow:" + keyName }
+
+// ObserveOnly lets a shadow call skip an open breaker or a paused model without
+// reporting to the breaker or starting a pause: its failures stay its own.
+func ObserveOnly(cb CircuitBreaker, cd Cooldown) (CircuitBreaker, Cooldown) {
+	var b CircuitBreaker
+	if cb != nil {
+		b = observedBreaker{cb}
+	}
+	var c Cooldown
+	if cd != nil {
+		c = observedCooldown{cd}
+	}
+	return b, c
+}
+
+type observedBreaker struct{ cb CircuitBreaker }
+
+func (o observedBreaker) Allow(vendor, model string) bool               { return o.cb.IsClosed(vendor, model) }
+func (o observedBreaker) Report(context.Context, string, string, error) {}
+func (o observedBreaker) Release(string, string)                        {}
+func (o observedBreaker) IsClosed(vendor, model string) bool            { return o.cb.IsClosed(vendor, model) }
+
+type observedCooldown struct{ cd Cooldown }
+
+func (o observedCooldown) Remaining(m *proxydb.Model) time.Duration          { return o.cd.Remaining(m) }
+func (o observedCooldown) Pause(*proxydb.Model, time.Duration) time.Duration { return 0 }
+
 // MediaShadow mirrors Percentage of a media call's successes to Model in the
 // background. Call runs after primary answered, so it can compare with it.
 type MediaShadow struct {
@@ -933,7 +963,7 @@ func (r *MediaRequest) dispatchShadow(ctx context.Context, th Throttle, primary 
 		log.Warn().Str("shadow_model", m.ID).Msg("shadow capacity exceeded, dropping mirror request")
 		return
 	}
-	cb, cooldown, adapterFn, keyName, userID := r.CircuitBreaker, r.Cooldown, r.Adapter, r.KeyName, r.UserID
+	cb, cooldown, adapterFn, keyName := r.CircuitBreaker, r.Cooldown, r.Adapter, r.KeyName
 
 	go func() {
 		defer func() { <-shadowSem }()
@@ -949,7 +979,7 @@ func (r *MediaRequest) dispatchShadow(ctx context.Context, th Throttle, primary 
 			count("cooldown")
 			return
 		}
-		if th != nil && !th.AllowRPM(shadowCtx, keyName, userID, m) {
+		if th != nil && !th.AllowRPM(shadowCtx, ShadowKeyName(keyName), "", m) {
 			count("throttled")
 			return
 		}

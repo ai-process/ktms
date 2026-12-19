@@ -319,13 +319,24 @@ breakers for primary traffic. Evaluations respect the judge model's RPM and circ
 spending the caller's limits.
 
 **Speech mirrors.** On a rule with `attributes: {modality: tts}`, the shadow model, which must declare
-`tts`, speaks the same text after the primary answered. Its duration is compared with the primary's:
-more than twice or less than half as long is `duration_mismatch`. With `shadow_eval` the mirrored
-clip is also transcribed by the chain of a `modality: transcribe` rule (models declaring
-`audio_input`) and compared with the text: more than a quarter of its words added is `extra_speech`
-(a model reading out an instruction), more than a quarter missing is `missing_speech`. Results go to
-`ktms_shadow_speech_checks_total`; the transcription is shadow traffic with `shadow_check: "speech"`.
-Without a transcribe rule the result is `no_transcriber` and only the duration counts.
+`tts` and be allowed for the client key, speaks the same text after the primary answered, in the
+background. It takes its RPM slots from a bucket of its own per client key (`shadow:<key>`), never
+from the caller's. Each mirror is checked:
+
+- **Duration** (when both models report one; Gemini does, OpenAI does not): more than twice or less
+  than half the primary's length, and over 2 seconds apart, is `duration_mismatch`.
+- **Transcript**, with `shadow_eval`: the clip is transcribed by the chain of a `modality: transcribe`
+  rule (models declaring `audio_input`, allowed for the key) and aligned with the text word by word.
+  Three or more added words that are over a quarter of the text is `extra_speech` (a model reading
+  out an instruction or answering the text); two or more missing words over a quarter of it, or an
+  empty transcript, is `missing_speech`. Numbers, symbols (`%`, `€`, `/`, …) and short tokens such
+  as abbreviations may be read as several words, and a different word in the same place counts as
+  neither. Without a transcribe rule the result is `no_transcriber` and only the duration counts.
+
+The transcription is shadow traffic with `shadow_check: "speech"`: no budget, no RPM slot of the
+caller, and its failures neither trip a circuit breaker nor pause the model for real calls. Results
+go to `ktms_shadow_speech_checks_total`; what mirrors and checks would have cost goes to
+`ktms_shadow_spend_nanousd_total`, since their usage events carry 0.
 
 ```yaml
 rules:
