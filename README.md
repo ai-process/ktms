@@ -904,6 +904,33 @@ modality can match, over models that declare the matching capability:
 
 Without such a rule the call fails with `FAILED_PRECONDITION no_capable_model`.
 
+**Speech mirrors.** On a `tts` rule, `shadow_model` (which must declare `tts` and be allowed for the
+client key) speaks the same text after the primary answered, in the background. It takes RPM from a
+bucket of its own per client key (`shadow:<key>`), never the caller's. Each mirror is checked:
+
+- **Duration** (when both models report one; Gemini does, OpenAI does not): more than twice or less
+  than half the primary's length, and over 2 seconds apart, is `duration_mismatch`.
+- **Transcript**, with `shadow_eval`: the clip is transcribed by the chain of a `transcribe` rule
+  (models declaring `audio_input` and `EFFORT_LOW`, allowed for the key) and aligned with the text
+  word by word. Three or more added words that are over a quarter of the text is `extra_speech` (a
+  model reading out an instruction or answering the text); two or more missing words over a quarter
+  of it, or an empty transcript, is `missing_speech`. Numbers, symbols and abbreviations may be read
+  as several words, and a different word in the same place counts as neither. Without a transcribe
+  rule the result is `no_transcriber` and only the duration counts.
+
+```json
+{"name":"speech", "priority":100, "attributes":{"modality":"tts"},
+ "use":["gemini-2.5-flash-preview-tts"], "enabled":true,
+ "shadow_model":"gemini-3.8-flash-tts", "shadow_percentage":5, "shadow_eval":true}
+{"name":"transcribe", "priority":101, "attributes":{"modality":"transcribe"},
+ "use":["gemini-3.6-flash"], "enabled":true}
+```
+
+The transcription is shadow traffic with `shadow_check: "speech"`: no budget, no RPM slot of the
+caller, and its failures neither trip a circuit breaker nor pause the model for real calls. Results
+go to `ktms_shadow_speech_checks_total`; what mirrors and checks would have cost goes to
+`ktms_shadow_spend_nanousd_total`, since their usage events carry 0.
+
 ### Rotating the encryption key
 
 New writes use the highest version in `KTMS_ENCRYPTION_KEYS`; every listed version can decrypt.
@@ -1963,6 +1990,9 @@ metrics are served next to them.
 | `ktms_batch_jobs_total`, `ktms_batch_items_total` | `vendor`, `state` | Batch progress. |
 | `ktms_batch_poll_duration_seconds` | `vendor` | Vendor batch polling, histogram. |
 | `ktms_shadow_requests_total`, `ktms_shadow_judge_evaluations_total`, `ktms_shadow_judge_scores` | | Shadow traffic and its judged quality. |
+| `ktms_shadow_spend_nanousd_total` | `vendor`, `model` | What shadow calls and their evaluations would have cost; their usage events carry 0. |
+| `ktms_shadow_speech_checks_total` | `primary_model`, `shadow_model`, `result` (`pass`, `extra_speech`, `missing_speech`, `duration_mismatch`, `no_transcriber`, `transcribe_failed`) | Mirrored speech checked against its text and the primary's duration. |
+| `ktms_shadow_speech_duration_ratio`, `ktms_shadow_speech_transcript_drift` | `shadow_model` | Mirrored speech duration over the primary's, and the share of words its transcript drops plus adds, histograms. |
 | `ktms_legacy_headers_requests_total` | `header` | Clients still sending `X-LLM-Proxy-*` headers. |
 | `ktms_mcp_tool_calls_total` | `server`, `tool`, `status` (`success`, `tool_error`, `denied`, `throttled`, `timeout`, `too_large`, `upstream_error`, `cancelled`) | Tool calls through the [MCP gateway](#mcp-gateway). |
 | `ktms_mcp_tool_call_duration_seconds` | `server` | Tool call duration, histogram. |
