@@ -51,6 +51,14 @@ configured models against it at startup and every `MODEL_CHECK_INTERVAL` (a day)
 
 - `ktms models check` prints the findings; `--strict` exits non-zero on errors and warnings, for CI.
   The command checks against the catalog of its own version.
+- `ktms models update` plans the fixes and applies them once you confirm, as `ktms config apply`
+  does. A retired, redirected or soon retired model gives way to the catalog's replacement in every
+  rule chain and shadow, and in team and key allowlists, and is then disabled. A replacement not
+  configured yet is added with the old model's settings and its own list prices. Prices of the other
+  models follow the vendor's list. `--newer` also moves `superseded` models, `--days` sets how soon
+  a shutdown must be, `--dry-run` only prints the plan. It never replaces an embedding model, since
+  the new model's vectors need a re-embedding, and leaves per-model user rate limits to you. If you
+  keep the configuration in a file, `ktms config export` afterwards brings it up to date.
 - The server logs errors and warnings once per check and exports `ktms_model_lifecycle`,
   `ktms_model_shutdown_timestamp_seconds` and `ktms_model_price_mismatch`.
 - With `MODEL_PRICES_AUTO_APPLY=true` the check writes the vendor's list prices over drifted ones,

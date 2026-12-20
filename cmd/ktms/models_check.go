@@ -9,7 +9,6 @@ import (
 
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/catalog"
-	"github.com/ai-process/ktms/internal/proxydb"
 )
 
 func (a *app) modelsCheckCmd() *cobra.Command {
@@ -36,7 +35,7 @@ func (a *app) modelsCheckCmd() *cobra.Command {
 					return err
 				}
 				cat := catalog.Default()
-				findings := cat.Check(modelsForCheck(cfg.GetModels()), time.Now(), time.Duration(days)*24*time.Hour)
+				findings := cat.Check(catalog.FromSpecs(cfg.GetModels()), time.Now(), time.Duration(days)*24*time.Hour)
 				if !p.table() {
 					if findings == nil {
 						findings = []catalog.Finding{}
@@ -75,24 +74,4 @@ func (a *app) modelsCheckCmd() *cobra.Command {
 	cmd.Flags().IntVar(&days, "days", 90, "warn about shutdowns and price changes this many days ahead")
 	cmd.Flags().BoolVar(&strict, "strict", false, "exit non-zero when a finding is an error or a warning")
 	return cmd
-}
-
-// modelsForCheck keeps what the check reads: the price defaults live on proxydb.Model.
-func modelsForCheck(ms []*pb.ModelSpec) []*proxydb.Model {
-	out := make([]*proxydb.Model, len(ms))
-	for i, m := range ms {
-		out[i] = &proxydb.Model{
-			ID:                     m.GetId(),
-			Vendor:                 m.GetVendor(),
-			Endpoint:               m.GetEndpoint(),
-			Enabled:                m.GetEnabled(),
-			PriceInPerMtok:         m.GetPriceInPerMtok(),
-			PriceOutPerMtok:        m.GetPriceOutPerMtok(),
-			PriceInBatchPerMtok:    m.GetPriceInBatchPerMtok(),
-			PriceOutBatchPerMtok:   m.GetPriceOutBatchPerMtok(),
-			PriceCacheReadPerMtok:  m.GetPriceCacheReadPerMtok(),
-			PriceCacheWritePerMtok: m.GetPriceCacheWritePerMtok(),
-		}
-	}
-	return out
 }

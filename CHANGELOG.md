@@ -7,6 +7,18 @@ All notable changes to KTMS are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `ktms models update` plans what `ktms models check` finds and applies it once you confirm: a
+  retired, redirected or soon retired model gives way to the catalog's replacement in rules, shadows
+  and team and key allowlists and is disabled; prices follow the vendor's list. `--newer` also moves
+  superseded models; embedding models are never replaced. See
+  [Vendor model changes](docs/operations.md#vendor-model-changes).
+
+### Fixed
+- `ktms config apply` turns a model off after it replaces the rules, so a file that moves a chain to
+  a new model and disables the old one in the same change no longer fails with "every model in the
+  chain is disabled".
+
 ## [1.12.0] - 2026-12-20
 
 ### Added

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/proxydb"
 )
 
@@ -214,4 +215,25 @@ func PriceUpdate(diffs []PriceDiff) proxydb.ModelPrices {
 		}
 	}
 	return p
+}
+
+// FromSpecs turns Admin API model specs into what Check reads; the price
+// defaults live on proxydb.Model.
+func FromSpecs(ms []*pb.ModelSpec) []*proxydb.Model {
+	out := make([]*proxydb.Model, len(ms))
+	for i, m := range ms {
+		out[i] = &proxydb.Model{
+			ID:                     m.GetId(),
+			Vendor:                 m.GetVendor(),
+			Endpoint:               m.GetEndpoint(),
+			Enabled:                m.GetEnabled(),
+			PriceInPerMtok:         m.GetPriceInPerMtok(),
+			PriceOutPerMtok:        m.GetPriceOutPerMtok(),
+			PriceInBatchPerMtok:    m.GetPriceInBatchPerMtok(),
+			PriceOutBatchPerMtok:   m.GetPriceOutBatchPerMtok(),
+			PriceCacheReadPerMtok:  m.GetPriceCacheReadPerMtok(),
+			PriceCacheWritePerMtok: m.GetPriceCacheWritePerMtok(),
+		}
+	}
+	return out
 }

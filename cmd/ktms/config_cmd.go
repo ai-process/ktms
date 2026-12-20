@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	pb "github.com/ai-process/ktms/gen/ktms/v1"
 	"github.com/ai-process/ktms/internal/declarative"
 )
 
@@ -103,24 +104,7 @@ func (a *app) configCmd() *cobra.Command {
 				}
 				return nil
 			}
-			if plan.Empty() {
-				return nil
-			}
-			if !yes {
-				if err := a.confirm("Apply these changes?"); err != nil {
-					return err
-				}
-			}
-			// Time at the confirmation prompt must not eat into the apply's deadline.
-			actx, acancel := context.WithTimeout(context.Background(), a.timeout)
-			defer acancel()
-			res, err := declarative.Apply(actx, c, live, plan, a.stdout)
-			printMinted(a.stdout, res)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(a.stdout, "Applied.")
-			return nil
+			return a.applyPlan(c, live, plan, yes)
 		}
 	}
 	plan := fileFlag(&cobra.Command{Use: "plan -f FILE", Short: "Show what apply would change", Args: cobra.NoArgs, RunE: planOrApply(false)})
@@ -132,6 +116,28 @@ func (a *app) configCmd() *cobra.Command {
 
 	cmd.AddCommand(validate, plan, apply, export, schema)
 	return cmd
+}
+
+// applyPlan asks, unless yes, and applies a plan that is already printed.
+func (a *app) applyPlan(c pb.AdminServiceClient, live *declarative.State, plan *declarative.Plan, yes bool) error {
+	if plan.Empty() {
+		return nil
+	}
+	if !yes {
+		if err := a.confirm("Apply these changes?"); err != nil {
+			return err
+		}
+	}
+	// Time at the confirmation prompt must not eat into the apply's deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+	defer cancel()
+	res, err := declarative.Apply(ctx, c, live, plan, a.stdout)
+	printMinted(a.stdout, res)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(a.stdout, "Applied.")
+	return nil
 }
 
 func printMinted(w io.Writer, res *declarative.Result) {

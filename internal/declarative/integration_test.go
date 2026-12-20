@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	pb "github.com/ai-process/ktms/gen/ktms/v1"
+	"github.com/ai-process/ktms/internal/catalog"
 	"github.com/ai-process/ktms/internal/crypto"
 	"github.com/ai-process/ktms/internal/declarative"
 	"github.com/ai-process/ktms/internal/grpcapi"
@@ -230,5 +231,69 @@ func TestExportRestoresOnACleanKeystone(t *testing.T) {
 	}
 	if second := export(dst); second != first {
 		t.Fatalf("restored configuration differs:\n--- source\n%s\n--- restored\n%s", first, second)
+	}
+}
+
+// The update plan applies on a real Keystone: the chain that only had the
+// retired model is rewritten before that model is turned off.
+func TestCatalogUpdateApplies(t *testing.T) {
+	c := keystone(t)
+	ctx := context.Background()
+	cfg, err := declarative.Parse([]byte(`api_version: ktms.ai-process.dev/v1alpha1
+models:
+  - {id: gpt-4o-mini, vendor: openai, efforts: [EFFORT_LOW, EFFORT_MEDIUM, EFFORT_HIGH], price_in_per_mtok: 0.15, price_out_per_mtok: 0.6}
+  - {id: claude-sonnet-4-5, vendor: anthropic, efforts: [EFFORT_HIGH], price_in_per_mtok: 3, price_out_per_mtok: 15}
+rules:
+  - {name: high, priority: 20, effort: EFFORT_HIGH, use: [claude-sonnet-4-5, gpt-4o-mini]}
+  - {name: default, priority: 1, use: [gpt-4o-mini]}
+organizations:
+  - name: acme
+    teams:
+      - {name: search, allowed_models: [gpt-4o-mini]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, p := plan(t, c, cfg, nil, false)
+	if _, err := declarative.Apply(ctx, c, live, p, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	live, err = declarative.Fetch(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := declarative.UpdateFromCatalog(live, catalog.Default(), declarative.CatalogOptions{
+		Now: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Horizon: 90 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Replacements) != 2 {
+		t.Fatalf("replacements = %+v", u.Replacements)
+	}
+	live, p = plan(t, c, u.Config, nil, false)
+	if _, err := declarative.Apply(ctx, c, live, p, nil); err != nil {
+		t.Fatalf("apply:\n%s\n%v", show(p), err)
+	}
+
+	got, err := c.GetConfig(ctx, &pb.GetConfigRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range got.GetRules() {
+		if strings.Contains(strings.Join(r.GetUse(), ","), "gpt-4o-mini") || strings.Contains(strings.Join(r.GetUse(), ","), "claude-sonnet-4-5") {
+			t.Errorf("rule %s still uses %v", r.GetName(), r.GetUse())
+		}
+	}
+	live, err = declarative.Fetch(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err = declarative.UpdateFromCatalog(live, catalog.Default(), declarative.CatalogOptions{
+		Now: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Horizon: 90 * 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if _, p = plan(t, c, u.Config, nil, false); !p.Empty() {
+		t.Fatalf("a second update still plans:\n%s", show(p))
 	}
 }
