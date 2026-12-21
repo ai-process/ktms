@@ -205,6 +205,8 @@ func Build(cfg *Config, live *State, opt Options) (*Plan, error) {
 	for _, m := range live.Config.GetModels() {
 		liveModels[m.GetId()] = m
 	}
+	// A model turned off waits for the rules: a chain left with no enabled model is refused.
+	var disables []func()
 	if cfg.Manages("models") {
 		for _, m := range cfg.Models {
 			m := m
@@ -213,7 +215,14 @@ func Build(cfg *Config, live *State, opt Options) (*Plan, error) {
 				p.add(Change{Op: Create, Kind: "model", Name: m.GetId()}, upsertModel(m))
 				continue
 			}
-			if d := fieldDiff(normModel(lm), normModel(m)); len(d) > 0 {
+			d := fieldDiff(normModel(lm), normModel(m))
+			switch {
+			case len(d) == 0:
+			case lm.GetEnabled() && !m.GetEnabled():
+				disables = append(disables, func() {
+					p.add(Change{Op: Update, Kind: "model", Name: m.GetId(), Details: d}, upsertModel(m))
+				})
+			default:
 				p.add(Change{Op: Update, Kind: "model", Name: m.GetId(), Details: d}, upsertModel(m))
 			}
 		}
@@ -443,6 +452,9 @@ func Build(cfg *Config, live *State, opt Options) (*Plan, error) {
 					return err
 				})
 		}
+	}
+	for _, f := range disables {
+		f()
 	}
 
 	if cfg.Manages("spend_limits") {

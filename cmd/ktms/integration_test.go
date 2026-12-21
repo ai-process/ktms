@@ -135,6 +135,9 @@ func TestAgainstKeystone(t *testing.T) {
 	if out := must(0, "", "models", "check", "-o", "json"); strings.TrimSpace(out) != "[]" {
 		t.Fatalf("models check -o json: %s", out)
 	}
+	if out := must(0, "", "models", "update", "--dry-run"); !strings.Contains(out, "No changes") {
+		t.Fatalf("models update: %s", out)
+	}
 	if out := must(0, "", "rules", "list"); !strings.Contains(out, "PRIORITY") {
 		t.Fatalf("rules list: %s", out)
 	}
@@ -285,5 +288,38 @@ func TestInitAgainstKeystone(t *testing.T) {
 	}
 	if out := must("config", "plan", "--detailed-exitcode", "-f", file); !strings.Contains(out, "No changes") {
 		t.Fatalf("plan of the exported file: %s", out)
+	}
+}
+
+func TestModelsUpdateAgainstKeystone(t *testing.T) {
+	addr := keystone(t)
+	dir := t.TempDir()
+	t.Setenv("KTMS_CONFIG", filepath.Join(dir, "config.yaml"))
+	t.Setenv("KTMS_ADDR", addr)
+	t.Setenv("KTMS_ADMIN_KEY", bootstrapKey)
+	file := filepath.Join(dir, "ktms.yaml")
+	if err := os.WriteFile(file, []byte(`api_version: ktms.ai-process.dev/v1alpha1
+models:
+  - {id: claude-sonnet-4-5, vendor: anthropic, efforts: [EFFORT_LOW, EFFORT_MEDIUM, EFFORT_HIGH], price_in_per_mtok: 3, price_out_per_mtok: 15}
+rules:
+  - {name: default, priority: 1, use: [claude-sonnet-4-5]}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := callIn("", "config", "apply", "--yes", "-f", file); code != 0 {
+		t.Fatalf("apply = %d\n%s%s", code, out, errs)
+	}
+	code, out, errs := callIn("", "models", "update", "--dry-run")
+	if code != 0 || !strings.Contains(out, "claude-sonnet-4-5 → claude-sonnet-5-5") || !strings.Contains(out, "+ model claude-sonnet-5-5") {
+		t.Fatalf("update --dry-run = %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs = callIn("n\n", "models", "update"); code == 0 || strings.Contains(out, "Applied.") {
+		t.Fatalf("update answered no = %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs = callIn("", "models", "update", "--yes"); code != 0 || !strings.Contains(out, "Applied.") {
+		t.Fatalf("update --yes = %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs = callIn("", "models", "check", "--strict"); code != 0 {
+		t.Fatalf("check after update = %d\n%s%s", code, out, errs)
 	}
 }

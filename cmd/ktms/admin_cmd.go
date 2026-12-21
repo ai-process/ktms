@@ -159,7 +159,7 @@ func (a *app) modelsCmd() *cobra.Command {
 	}
 	outputFlag(ls, &format)
 	cmd := &cobra.Command{Use: "models", Short: "Models in the registry"}
-	cmd.AddCommand(ls, a.modelsCheckCmd())
+	cmd.AddCommand(ls, a.modelsCheckCmd(), a.modelsUpdateCmd())
 	return cmd
 }
 
