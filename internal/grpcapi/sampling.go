@@ -1,6 +1,8 @@
 package grpcapi
 
 import (
+	"slices"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -29,17 +31,20 @@ func validateSampling(req *pb.GenerateTextRequest) error {
 			return status.Error(codes.InvalidArgument, "bad_request: stop sequences must not be empty")
 		}
 	}
+	if req.Reasoning != nil && !slices.Contains(llm.ReasoningLevels, req.GetReasoning()) {
+		return status.Error(codes.InvalidArgument, "bad_request: reasoning must be minimal, low, medium or high")
+	}
 	return nil
 }
 
 func samplingOf(req *pb.GenerateTextRequest) llm.Sampling {
-	return llm.Sampling{Temperature: req.Temperature, TopP: req.TopP, Stop: req.GetStop(), Seed: req.Seed}
+	return llm.Sampling{Temperature: req.Temperature, TopP: req.TopP, Stop: req.GetStop(), Seed: req.Seed, Reasoning: req.GetReasoning()}
 }
 
 // ignoredParameters names the caller's sampling the model did not get, by
 // the same table its adapter filters with.
 func ignoredParameters(m *proxydb.Model, s llm.Sampling) []string {
-	if s.Temperature == nil && s.TopP == nil && len(s.Stop) == 0 && s.Seed == nil {
+	if s.Temperature == nil && s.TopP == nil && len(s.Stop) == 0 && s.Seed == nil && s.Reasoning == "" {
 		return nil
 	}
 	_, ignored := registry.SamplingSupport(m).Apply(s)

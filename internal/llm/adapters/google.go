@@ -405,6 +405,9 @@ func (a *GoogleAdapter) buildGenerateConfig(chat *llm.ChatContext) *genai.Genera
 		// Gemini's seed is 32-bit; a wider one wraps, still the same per value.
 		config.Seed = genai.Ptr(int32(*s.Seed))
 	}
+	if s.Reasoning != "" {
+		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevel(strings.ToUpper(s.Reasoning))}
+	}
 
 	if chat.GetResponseSchema() != nil {
 		if genaiSchema := convertSchemaToGenai(llm.EnforceAllRequired(chat.GetResponseSchema())); genaiSchema != nil {
@@ -851,6 +854,9 @@ func (a *GoogleAdapter) SubmitBatch(ctx context.Context, batchID string, items [
 				}
 				if c.Seed != nil {
 					cfgMap["seed"] = *c.Seed
+				}
+				if c.ThinkingConfig != nil {
+					cfgMap["thinking_config"] = map[string]any{"thinking_level": c.ThinkingConfig.ThinkingLevel}
 				}
 				if c.ResponseMIMEType != "" {
 					cfgMap["response_mime_type"] = c.ResponseMIMEType

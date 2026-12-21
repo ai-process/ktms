@@ -14,6 +14,10 @@ func TestSamplingSupport(t *testing.T) {
 	claudeNew := llm.SamplingSupport{Stop: true, NoBlankStop: true}
 	openAI := llm.AllSampling
 	openAI.MaxStop = 4
+	google := llm.AllSampling
+	google.MaxStop = 5
+	gemini3 := google
+	gemini3.Reasoning = true
 	cases := []struct {
 		vendor, id string
 		caps       []string
@@ -59,6 +63,11 @@ func TestSamplingSupport(t *testing.T) {
 		{VendorDeepSeek, "deepseek-chat", nil, llm.SamplingSupport{Temperature: true, TopP: true, Stop: true, MaxStop: 16}},
 		{VendorLocal, "qwen3:8b", nil, llm.AllSampling},
 		{VendorTypeSafe, "typesafe", nil, llm.SamplingSupport{}},
+		{VendorGoogle, "gemini-2.5-flash", nil, google},
+		{VendorGoogle, "gemini-3.1-pro-preview", nil, gemini3},
+		{VendorGoogle, "gemini-3.6-flash", nil, gemini3},
+		{VendorGoogle, "gemini-3.8-flash-tts", nil, google},
+		{VendorGoogle, "models/gemini-3-flash-image", nil, google},
 	}
 	for _, c := range cases {
 		m := &proxydb.Model{ID: c.id, Vendor: c.vendor, Capabilities: c.caps}

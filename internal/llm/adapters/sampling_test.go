@@ -76,6 +76,22 @@ func TestGoogleSendsSampling(t *testing.T) {
 	}
 }
 
+func TestGoogleSendsThinkingLevel(t *testing.T) {
+	chat := llm.NewChatContext()
+	chat.AddUserMessage("go")
+	chat.SetSampling(llm.Sampling{Reasoning: "low"})
+	c := (&GoogleAdapter{sampling: llm.SamplingSupport{Reasoning: true}}).buildGenerateConfig(chat)
+	if c.ThinkingConfig == nil || c.ThinkingConfig.ThinkingLevel != "LOW" {
+		t.Fatalf("thinking level not set: %+v", c.ThinkingConfig)
+	}
+	if got := wire(t, c)["thinkingConfig"]; got == nil {
+		t.Fatalf("thinkingConfig missing on the wire")
+	}
+	if c := (&GoogleAdapter{sampling: llm.AllSampling}).buildGenerateConfig(chat); c.ThinkingConfig != nil {
+		t.Fatal("thinking level sent to a model that takes only a budget")
+	}
+}
+
 func TestBedrockSendsSampling(t *testing.T) {
 	a := &BedrockAdapter{model: "amazon.nova-pro-v1:0", sampling: llm.SamplingSupport{Temperature: true, TopP: true, Stop: true, MaxTemperature: 1, MaxStop: 4}}
 	in := a.buildConverseInput(samplingChat(), 0)

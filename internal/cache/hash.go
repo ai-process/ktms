@@ -55,6 +55,9 @@ func writeParams(h io.Writer, req *pb.GenerateTextRequest, withRequestInstructio
 	if req.Seed != nil {
 		fmt.Fprintf(h, "seed:%d\n", req.GetSeed())
 	}
+	if req.Reasoning != nil {
+		fmt.Fprintf(h, "reasoning:%s\n", req.GetReasoning())
+	}
 
 	// Needs pick the models, so they part answers; written only when set,
 	// so keys of requests without them stay valid.

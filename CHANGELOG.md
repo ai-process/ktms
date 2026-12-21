@@ -8,6 +8,10 @@ All notable changes to KTMS are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+- `reasoning` on `GenerateText` (`minimal`, `low`, `medium`, `high`) sets how much the model
+  thinks before answering. Gemini 3 and later take it as the thinking level, which is billed as
+  output; other models get the call without it and `ignored_parameters` names it. See
+  [Sampling](docs/grpc-api.md#sampling).
 - `ktms models update` plans what `ktms models check` finds and applies it once you confirm: a
   retired, redirected or soon retired model gives way to the catalog's replacement in rules, shadows
   and team and key allowlists and is disabled; prices follow the vendor's list. `--newer` also moves
