@@ -11,7 +11,11 @@ const (
 	ParamTopP        = "top_p"
 	ParamStop        = "stop"
 	ParamSeed        = "seed"
+	ParamReasoning   = "reasoning"
 )
+
+// Reasoning levels a caller may ask for, least thinking first.
+var ReasoningLevels = []string{"minimal", "low", "medium", "high"}
 
 // Sampling is the caller's sampling settings; a nil field or an empty Stop
 // leaves the model's default.
@@ -20,12 +24,14 @@ type Sampling struct {
 	TopP        *float64
 	Stop        []string
 	Seed        *int64
+	Reasoning   string // one of ReasoningLevels, "" for the default
 }
 
 // SamplingSupport is what one model takes. The zero value takes nothing, so a
 // model nobody described never gets a field its API may reject.
 type SamplingSupport struct {
 	Temperature, TopP, Stop, Seed bool
+	Reasoning                     bool    // takes a thinking level
 	MaxTemperature                float64 // 0 means no cap below the caller's range
 	MaxStop                       int     // 0 means no limit
 	// OneOfTemperatureTopP: the API rejects both together, so top_p goes.
@@ -82,6 +88,13 @@ func (s SamplingSupport) Apply(in Sampling) (Sampling, []string) {
 			out.Seed = in.Seed
 		} else {
 			ignored = append(ignored, ParamSeed)
+		}
+	}
+	if in.Reasoning != "" {
+		if s.Reasoning {
+			out.Reasoning = in.Reasoning
+		} else {
+			ignored = append(ignored, ParamReasoning)
 		}
 	}
 	return out, ignored

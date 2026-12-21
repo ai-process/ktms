@@ -90,6 +90,7 @@ announced in the CHANGELOG when they are published.
 | `tools`, `tool_choice` | Function declarations with JSON Schema parameters; `tool_choice` is auto, required, none or a named function. In non-streaming calls the arguments of `strict` tools are checked, since not every vendor enforces strict; a call outside them is retried once, then falls back. Streamed tool calls are not checked. |
 | `max_output_tokens` | Ceiling, `0` = none. Output tokens are the expensive ones; set it. |
 | `temperature`, `top_p`, `stop`, `seed` | Sampling for the serving model; unset leaves its default. `temperature` 0..2, `top_p` 0..1, up to 16 non-empty `stop` sequences; other values are `INVALID_ARGUMENT`. See [Sampling](#sampling). |
+| `reasoning` | How much the serving model thinks before answering: `minimal`, `low`, `medium` or `high`; unset leaves its default, other values are `INVALID_ARGUMENT`. Thinking is billed as output, so a lower level is cheaper. See [Sampling](#sampling). |
 | `enable_google_search` | Only Google models declaring `google_search` can serve it. |
 
 **The response** carries `choices`, token `usage`, `resolved_model`, `resolved_vendor`,
@@ -99,7 +100,8 @@ and `ignored_parameters`: the sampling fields the resolved model did not get.
 
 ## Sampling
 
-`temperature`, `top_p`, `stop` and `seed` reach the serving model as far as its API takes them.
+`temperature`, `top_p`, `stop`, `seed` and `reasoning` reach the serving model as far as its API takes them.
+Only the `google` row takes `reasoning` so far.
 
 - A field the model does not take is left out of its request instead of failing the call.
 - The response names it, and a value that was changed: `ignored_parameters` in gRPC (on the first
@@ -110,7 +112,7 @@ and `ignored_parameters`: the sampling fields the resolved model did not get.
 | --- | --- |
 | `openai`, `azure` | All four, up to 4 `stop` sequences. Reasoning models (an id starting with `o<digit>`, `gpt-5` to `gpt-9` (`gpt-6-luna`, `gpt-6.2-sol`), `codex-mini` or `computer-use`, as a whole or after a `/`, `-` or `_`, except `gpt-5-chat`) take none: they reject `temperature`, `top_p` and `stop`, and `seed` is not confirmed for them. |
 | `groq` | All four, up to 4 `stop` sequences. |
-| `google` | All four, up to 5 `stop` sequences. |
+| `google` | All four, up to 5 `stop` sequences. Gemini 3 and later also take `reasoning` as the thinking level; Gemini 2.x, TTS and image models do not. |
 | `ollama`, `local` | All four. |
 | `deepseek` | `temperature`, `top_p`, `stop` (up to 16). |
 | `mistral` | `temperature` (capped at 1.5), `top_p`, `stop`. |

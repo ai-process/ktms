@@ -33,6 +33,8 @@ func TestSamplingSupportApply(t *testing.T) {
 			Sampling{Stop: []string{" "}}, Sampling{}, []string{ParamStop}},
 		{"one of, top_p alone passes", SamplingSupport{Temperature: true, TopP: true, OneOfTemperatureTopP: true},
 			Sampling{TopP: ptr(0.9)}, Sampling{TopP: ptr(0.9)}, nil},
+		{"reasoning passes", SamplingSupport{Reasoning: true}, Sampling{Reasoning: "low"}, Sampling{Reasoning: "low"}, nil},
+		{"reasoning reported where not taken", AllSampling, Sampling{Reasoning: "low"}, Sampling{}, []string{ParamReasoning}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -47,5 +49,5 @@ func TestSamplingSupportApply(t *testing.T) {
 func sameSampling(a, b Sampling) bool {
 	eq := func(x, y *float64) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
 	seed := (a.Seed == nil) == (b.Seed == nil) && (a.Seed == nil || *a.Seed == *b.Seed)
-	return eq(a.Temperature, b.Temperature) && eq(a.TopP, b.TopP) && slices.Equal(a.Stop, b.Stop) && seed
+	return eq(a.Temperature, b.Temperature) && eq(a.TopP, b.TopP) && slices.Equal(a.Stop, b.Stop) && seed && a.Reasoning == b.Reasoning
 }

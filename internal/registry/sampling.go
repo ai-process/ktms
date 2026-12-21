@@ -27,6 +27,8 @@ var (
 	// and later accept only the defaults, so unknown ids get none.
 	claudeWithSampling = regexp.MustCompile(`claude-(3([-.@:]|$)|(opus|sonnet|haiku)-4([-.][0-6])?(-\d{8}|-v\d|-latest|[@:]|$))`)
 	claude3            = regexp.MustCompile(`claude-3([-.@:]|$)`)
+	// Gemini 3 and later take a thinking level; 2.x takes only a token budget.
+	geminiThinkingLevel = regexp.MustCompile(`(^|/)gemini-([3-9]|[1-9]\d)(\.\d+)?-`)
 )
 
 // SamplingSupport is the sampling a model's API takes. Adapters send only
@@ -59,6 +61,7 @@ func SamplingSupport(m *proxydb.Model) llm.SamplingSupport {
 	case VendorGoogle:
 		s := llm.AllSampling
 		s.MaxStop = 5
+		s.Reasoning = geminiThinkingLevel.MatchString(id) && !strings.Contains(id, "-tts") && !strings.Contains(id, "-image")
 		return s
 	case VendorAnthropic:
 		return claudeSampling(id, declared)

@@ -1326,10 +1326,14 @@ type GenerateTextRequest struct {
 	// Sampling, passed to the model that serves the call. Unset leaves the
 	// model's default. A model that does not take one gets the call without it,
 	// and the response names it in ignored_parameters.
-	Temperature   *float64 `protobuf:"fixed64,18,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"` // 0..2; capped at the vendor's maximum, then reported
-	TopP          *float64 `protobuf:"fixed64,19,opt,name=top_p,json=topP,proto3,oneof" json:"top_p,omitempty"`   // 0..1
-	Stop          []string `protobuf:"bytes,20,rep,name=stop,proto3" json:"stop,omitempty"`                       // up to 16 sequences; vendors with a lower limit get the first ones
-	Seed          *int64   `protobuf:"varint,21,opt,name=seed,proto3,oneof" json:"seed,omitempty"`                // best-effort determinism
+	Temperature *float64 `protobuf:"fixed64,18,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"` // 0..2; capped at the vendor's maximum, then reported
+	TopP        *float64 `protobuf:"fixed64,19,opt,name=top_p,json=topP,proto3,oneof" json:"top_p,omitempty"`   // 0..1
+	Stop        []string `protobuf:"bytes,20,rep,name=stop,proto3" json:"stop,omitempty"`                       // up to 16 sequences; vendors with a lower limit get the first ones
+	Seed        *int64   `protobuf:"varint,21,opt,name=seed,proto3,oneof" json:"seed,omitempty"`                // best-effort determinism
+	// How much the model thinks before answering: "minimal" | "low" | "medium" | "high".
+	// Unset leaves the model's default. Gemini 3 and later take it as the thinking level;
+	// other models get the call without it and the response names it in ignored_parameters.
+	Reasoning     *string `protobuf:"bytes,23,opt,name=reasoning,proto3,oneof" json:"reasoning,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1518,6 +1522,13 @@ func (x *GenerateTextRequest) GetSeed() int64 {
 		return *x.Seed
 	}
 	return 0
+}
+
+func (x *GenerateTextRequest) GetReasoning() string {
+	if x != nil && x.Reasoning != nil {
+		return *x.Reasoning
+	}
+	return ""
 }
 
 type TokensUsage struct {
@@ -4814,7 +4825,7 @@ const file_ktms_v1_gateway_proto_rawDesc = "" +
 	"\x0fPropertiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.ktms.v1.SchemaPropertyR\x05value:\x028\x01B\x18\n" +
-	"\x16_additional_properties\"\xf3\b\n" +
+	"\x16_additional_properties\"\xa4\t\n" +
 	"\x13GenerateTextRequest\x12+\n" +
 	"\x06effort\x18\x01 \x01(\x0e2\x0f.ktms.v1.EffortB\x02\x18\x01R\x06effort\x12L\n" +
 	"\n" +
@@ -4842,7 +4853,8 @@ const file_ktms_v1_gateway_proto_rawDesc = "" +
 	"\vtemperature\x18\x12 \x01(\x01H\x00R\vtemperature\x88\x01\x01\x12\x18\n" +
 	"\x05top_p\x18\x13 \x01(\x01H\x01R\x04topP\x88\x01\x01\x12\x12\n" +
 	"\x04stop\x18\x14 \x03(\tR\x04stop\x12\x17\n" +
-	"\x04seed\x18\x15 \x01(\x03H\x02R\x04seed\x88\x01\x01\x1a=\n" +
+	"\x04seed\x18\x15 \x01(\x03H\x02R\x04seed\x88\x01\x01\x12!\n" +
+	"\treasoning\x18\x17 \x01(\tH\x03R\treasoning\x88\x01\x01\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a8\n" +
@@ -4852,7 +4864,9 @@ const file_ktms_v1_gateway_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x0e\n" +
 	"\f_temperatureB\b\n" +
 	"\x06_top_pB\a\n" +
-	"\x05_seed\"\x9b\x01\n" +
+	"\x05_seedB\f\n" +
+	"\n" +
+	"_reasoning\"\x9b\x01\n" +
 	"\vTokensUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\x03R\x06output\x12\x1d\n" +
